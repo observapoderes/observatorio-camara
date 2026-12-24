@@ -1,5 +1,9 @@
 # Mudanças
 
+## 0.1.4 (24/12/2026)
+
+- A página do código aponta para o espelho público do pacote no GitHub. O pacote do site, com o SHA-256, continua sendo a referência para conferir.
+
 ## 0.1.3 (24/12/2026)
 
 - A página do código mostra a data em que a versão saiu, e não a da última montagem do site.

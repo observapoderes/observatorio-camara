@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { INDICE, NOME } from '@/lib/config'
 import { redes } from '@/lib/meta'
-import { Cod, P, Secao } from '@/components/texto'
+import { Cod, Externa, P, Secao } from '@/components/texto'
 import { estiloBotao } from '@/components/ui'
 import { sourceFileHref, sourcePublication, type PublicSourceFile } from '@/lib/public-source'
 
@@ -15,6 +15,9 @@ export const metadata: Metadata = {
   alternates: { canonical: '/codigo/' },
   ...redes(TITULO, DESCRICAO, '/codigo/', 'website'),
 }
+
+/** Espelho do pacote. A auditoria do site e a do pacote só aceitam este endereço no GitHub. */
+const ESPELHO = 'https://github.com/observapoderes/observatorio-camara'
 
 const GRUPOS = [
   {
@@ -91,6 +94,11 @@ export default function CodigoPage() {
           Para conferir o arquivo, calcule o SHA-256 dele no seu computador e compare com o valor acima. O pacote não traz os dados coletados: o
           programa busca tudo de novo nas fontes oficiais.
         </p>
+        <P>
+          O mesmo pacote pode ser lido no GitHub, no{' '}
+          <Externa href={ESPELHO}>espelho público</Externa>, publicado pelo projeto com um commit por
+          edição. Cada edição nova sai primeiro aqui. Para conferir uma cópia, vale o pacote desta página, com o SHA-256 acima.
+        </P>
       </Secao>
 
       <Secao id="licenca" titulo="Licença">
