@@ -1,0 +1,35 @@
+/** Servidor da API: só escuta no endereço local; quem publica é o túnel. */
+import { existsSync } from 'node:fs'
+import { serve } from '@hono/node-server'
+import { criarApp } from '../../api/app'
+import { abrirFontes, caminhoFontes, type BancoFontes } from '../../fontes/banco'
+import { abrirRankings } from '../../rankings/banco'
+import { ambiente, caminhoRankings, executar } from './ambiente'
+
+executar('api', () => {
+  const { raiz, relogio } = ambiente()
+  const rankings = abrirRankings(caminhoRankings(raiz), { somenteLeitura: true })
+  const abertos = new Map<number, BancoFontes>()
+  const fontes = (n: number): BancoFontes | null => {
+    const aberto = abertos.get(n)
+    if (aberto) return aberto
+    const caminho = caminhoFontes(raiz, n)
+    if (!existsSync(caminho)) return null
+    const db = abrirFontes(caminho, { somenteLeitura: true })
+    abertos.set(n, db)
+    return db
+  }
+  const app = criarApp({ rankings, fontes, relogio })
+  const port = Number(process.env.PORT ?? 3022)
+  const hostname = process.env.HOST ?? '127.0.0.1'
+  const servidor = serve({ fetch: app.fetch, port, hostname }, () => console.log(`[api] http://${hostname}:${port}`))
+  for (const sinal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(sinal, () => {
+      servidor.close(() => {
+        for (const db of [rankings, ...abertos.values()]) db.close()
+        process.exit(0)
+      })
+      setTimeout(() => process.exit(0), 5000).unref()
+    })
+  }
+})

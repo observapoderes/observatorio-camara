@@ -1,0 +1,17 @@
+{
+  "name": "observatorio-camara",
+  "private": true,
+  "scripts": {
+    "dev:web": "pnpm --filter web dev",
+    "build:web": "pnpm --filter web build",
+    "api": "pnpm --filter api servidor",
+    "coletar": "pnpm --filter api coletar",
+    "calcular": "pnpm --filter api calcular",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5",
+    "wrangler": "^3.114.17"
+  }
+}

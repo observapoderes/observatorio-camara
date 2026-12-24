@@ -1,0 +1,26 @@
+{
+  "name": "api",
+  "version": "0.1.3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "servidor": "tsx src/runtime/node/servidor.ts",
+    "coletar": "tsx src/runtime/node/coletar.ts",
+    "calcular": "tsx src/runtime/node/calcular.ts",
+    "rotina": "tsx src/runtime/node/rotina.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.20",
+    "better-sqlite3": "^11.5.0",
+    "dotenv": "^16.4.5",
+    "hono": "^4.13.28",
+    "tsx": "^4.19.2"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^20.16.10",
+    "typescript": "^5.4.5"
+  }
+}
