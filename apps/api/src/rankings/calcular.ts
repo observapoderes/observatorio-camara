@@ -2,7 +2,7 @@
 import { ultimaColeta, type BancoFontes } from '../fontes/banco'
 import { diasDeSessaoDeliberativa, PRAZO_PRESENCA_DIAS } from '../fontes/presenca'
 import { calcularBrutos, INSTRUMENTOS, type Brutos } from '../calculo/brutos'
-import { gravarAndamentos } from '../calculo/etapas'
+import { gravarAndamentos, type EtapaPelaTramitacao } from '../calculo/etapas'
 import { mesesFechados } from '../calculo/limites-cota'
 import { calcularIndice, VERSAO, type Resultado } from '../calculo/indice'
 import type { Avaliacao } from '../contrato'
@@ -83,24 +83,38 @@ export function conferirFontes(db: BancoFontes, publicaNota: boolean, janela: { 
   if (semCarteira.n > 25) throw new Error(`cálculo interrompido: ${semCarteira.n} deputados em exercício sem presença ligada`)
 }
 
-export interface OpcoesCalculo { simulacoes?: number; semConferirFontes?: boolean }
+export interface OpcoesCalculo {
+  simulacoes?: number
+  semConferirFontes?: boolean
+  /** Dia (AAAA-MM-DD) que faz as vezes de "hoje" no cálculo. É o corte do prêmio; o ranking do site nunca usa. */
+  corte?: string
+}
 
 /** Calcula sem gravar. Na fase de registros devolve as contagens, sem nota. */
-export function montarRanking(fontes: BancoFontes, leg: Legislatura, relogio: Relogio, o: OpcoesCalculo = {}): { linhas: LinhaRanking[]; dadosAte: string } {
-  const hoje = hojeBrasilia(relogio)
+export function montarRanking(
+  fontes: BancoFontes, leg: Legislatura, relogio: Relogio, o: OpcoesCalculo = {},
+): { linhas: LinhaRanking[]; dadosAte: string; etapasPelaTramitacao?: EtapaPelaTramitacao[] } {
+  const real = hojeBrasilia(relogio)
+  const hoje = o.corte ?? real
+  if (hoje > real) throw new Error(`corte em ${hoje}, que ainda não chegou`)
   const fim = hoje < leg.fim ? hoje : leg.fim
   const janela = { inicio: leg.inicio, fim }
   const regua = reguaVigente(leg, fim)
   if (!o.semConferirFontes) conferirFontes(fontes, regua.publicaNota, janela, hoje)
-  gravarAndamentos(fontes, janela)
+  // Com corte anterior ao dia do cálculo (prêmio), a situação publicada depois dele só prova etapa pela tramitação oficial,
+  // que a apuração coleta antes. Sem corte, ou com corte no próprio dia, o caminho é o de sempre e nada depende dela.
+  const pelaTramitacao = hoje < real
+  const etapasPelaTramitacao = gravarAndamentos(fontes, janela, { pelaTramitacao })
   const brutos = calcularBrutos(fontes, janela, hoje)
   const resultados = regua.publicaNota
     ? new Map(calcularIndice(brutos, { mesesMinReferencia: regua.mesesMinReferencia!, mesesMinPosicao: regua.mesesMinPosicao, simulacoes: o.simulacoes }).map((r) => [r.id, r]))
     : null
-  return { linhas: brutos.map((b) => linhaDoRanking(b, resultados?.get(b.id) ?? null)), dadosAte: fim }
+  const linhas = brutos.map((b) => linhaDoRanking(b, resultados?.get(b.id) ?? null))
+  // A lista só acompanha o resultado quando alguma etapa veio da tramitação; sem isso, o cálculo com corte é o que se faria no dia.
+  return etapasPelaTramitacao.length > 0 ? { linhas, dadosAte: fim, etapasPelaTramitacao } : { linhas, dadosAte: fim }
 }
 
-export function calcularEGravar(fontes: BancoFontes, rankings: BancoRankings, leg: Legislatura, relogio: Relogio, o: OpcoesCalculo = {}): CabecalhoRanking {
+export function calcularEGravar(fontes: BancoFontes, rankings: BancoRankings, leg: Legislatura, relogio: Relogio, o: Omit<OpcoesCalculo, 'corte'> = {}): CabecalhoRanking {
   const { linhas, dadosAte } = montarRanking(fontes, leg, relogio, o)
   const regua = reguaVigente(leg, dadosAte)
   return gravarRanking(rankings, {

@@ -15,6 +15,8 @@ const ROTAS = [
   '/metodologia/',
   '/dados/',
   '/codigo/',
+  '/premiacao/',
+  '/premiacao/verificar/',
   '/contato/',
   '/sobre/',
   '/marca/',

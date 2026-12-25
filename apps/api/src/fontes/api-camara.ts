@@ -6,7 +6,7 @@ import { LISTA, PARECERES } from '../calculo/brutos'
 import type { BancoFontes } from './banco'
 import { registrarColeta, ultimaColeta } from './banco'
 import { jsonSemCpf } from './cpf'
-import type { Cliente, Resposta } from './http'
+import { Cliente, FonteIndisponivel, RespostaDefinitiva, type OpcoesCliente, type Resposta } from './http'
 
 export const API_URL = 'https://dadosabertos.camara.leg.br/api/v2'
 
@@ -206,4 +206,82 @@ export async function coletarPrincipais(db: BancoFontes, cliente: Cliente, maxId
   }
   registrarColeta(db, { fonte: 'principais', chave: 'todas', url: `${API_URL}/proposicoes`, linhas: (db.prepare(`SELECT COUNT(*) AS n FROM principais`).get() as { n: number }).n })
   return { novas, semResposta: ids.length - novas }
+}
+
+interface Tramitacao { dataHora: string; sequencia: number; siglaOrgao: string | null; codTipoTramitacao: string | number | null; descricaoTramitacao: string | null }
+
+/**
+ * Da lista de tramitações fica o que a apuração usa: data, ordem, órgão e tipo do evento. O despacho, que cita pessoas, e a
+ * situação, que não é histórica (repete a atual em cada linha), não vão para o cache em disco.
+ */
+export const soEventos = (json: string): string => {
+  const p = JSON.parse(json) as Pagina<Tramitacao>
+  return JSON.stringify({
+    dados: p.dados.map(({ dataHora, sequencia, siglaOrgao, codTipoTramitacao, descricaoTramitacao }) => ({ dataHora, sequencia, siglaOrgao, codTipoTramitacao, descricaoTramitacao })),
+    links: p.links,
+  })
+}
+
+/** Recusa da fonte. Insistir não resolve e pode bloquear o endereço. */
+const RECUSAS = [403, 429]
+/** Listas de tramitação por apuração. Em 24/12/2026 eram 84; muito acima disso, o erro está no corte ou na coleta. */
+export const MAXIMO_DE_TRAMITACOES = 300
+const PAUSA_MS = 1000
+
+/** Cliente das consultas da apuração: um pedido por vez, um segundo entre dois, e a recusa da fonte (403 ou 429) não é repetida. */
+export function clienteUmPorVez(o: OpcoesCliente = {}): Cliente {
+  const buscar = o.buscar ?? fetch
+  return new Cliente({
+    tentativas: 3, ...o, simultaneos: 1, intervaloMs: Math.max(PAUSA_MS, o.intervaloMs ?? 0),
+    buscar: async (url, init) => {
+      const r = await buscar(url, init)
+      if (!RECUSAS.includes(r.status)) return r
+      await r.body?.cancel()
+      throw new RespostaDefinitiva(r.status, String(url))
+    },
+  })
+}
+
+/**
+ * Tramitação oficial das propostas pedidas, uma por vez e com pausa depois de cada ida à fonte. Para na primeira falha:
+ * a apuração não segue com lista faltando. O que já veio fica no cache em disco, e a execução seguinte continua dali.
+ */
+export async function coletarTramitacoes(
+  db: BancoFontes, cliente: Cliente, ids: number[], maxIdadeMs: number, o: { pausaMs?: number; esperar?: (ms: number) => Promise<void> } = {},
+): Promise<{ propostas: number; daRede: number; doDisco: number }> {
+  if (ids.length > MAXIMO_DE_TRAMITACOES) {
+    throw new Error(`a apuração pede a tramitação de ${ids.length} propostas, acima do teto de ${MAXIMO_DE_TRAMITACOES}: confira o corte e a coleta antes de consultar a fonte`)
+  }
+  const esperar = o.esperar ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const antes = { ...cliente.contagem }
+  const apagar = db.prepare(`DELETE FROM tramitacoes WHERE proposicao_id = ?`)
+  const inserir = db.prepare(`INSERT INTO tramitacoes (proposicao_id, sequencia, data_hora, orgao, tipo_id, tipo) VALUES (?, ?, ?, ?, ?, ?)`)
+  for (const id of ids) {
+    const url = `${API_URL}/proposicoes/${id}/tramitacoes`
+    const rede = cliente.contagem.rede
+    let linhas: Tramitacao[]
+    try {
+      linhas = await todas<Tramitacao>(cliente, url, maxIdadeMs, { limpar: soEventos })
+    } catch (err) {
+      if (err instanceof RespostaDefinitiva && RECUSAS.includes(err.status)) {
+        throw new FonteIndisponivel(`a Câmara recusou a consulta das tramitações (HTTP ${err.status}) na proposta ${id}: coleta interrompida, sem nova tentativa`)
+      }
+      throw new Error(`tramitação da proposta ${id}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    // Toda proposta tem ao menos a apresentação; lista vazia ou sem data é resposta quebrada.
+    if (linhas.length === 0 || linhas.some((t) => !/^\d{4}-\d{2}-\d{2}T/.test(t.dataHora ?? '') || !Number.isInteger(t.sequencia))) {
+      await cliente.esquecer([url])
+      throw new Error(`tramitação da proposta ${id}: lista vazia ou com evento sem data`)
+    }
+    db.transaction(() => {
+      apagar.run(id)
+      for (const t of linhas) {
+        const tipo = Number(t.codTipoTramitacao)
+        inserir.run(id, t.sequencia, t.dataHora, t.siglaOrgao ?? null, t.codTipoTramitacao !== null && Number.isInteger(tipo) ? tipo : null, t.descricaoTramitacao ?? null)
+      }
+      registrarColeta(db, { fonte: 'tramitacoes', chave: String(id), url, linhas: linhas.length })
+    })()
+    if (cliente.contagem.rede > rede) await esperar(o.pausaMs ?? PAUSA_MS)
+  }
+  return { propostas: ids.length, daRede: cliente.contagem.rede - antes.rede, doDisco: cliente.contagem.cache - antes.cache }
 }

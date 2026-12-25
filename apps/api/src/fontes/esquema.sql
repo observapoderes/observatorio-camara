@@ -248,6 +248,19 @@ CREATE TABLE IF NOT EXISTS situacoes_vistas (
   PRIMARY KEY (proposicao_id, etapa)
 );
 
+-- Eventos datados da tramitação oficial (/proposicoes/{id}/tramitacoes), só das propostas em que a apuração com corte
+-- anterior ao dia do cálculo precisa deles (calculo/etapas.ts). Fica vazia no banco do site. O campo de situação dessa
+-- lista não é histórico (repete a situação atual por órgão) e não é guardado.
+CREATE TABLE IF NOT EXISTS tramitacoes (
+  proposicao_id INTEGER NOT NULL,
+  sequencia INTEGER NOT NULL,
+  data_hora TEXT NOT NULL,
+  orgao TEXT,
+  tipo_id INTEGER,
+  tipo TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tramitacoes ON tramitacoes(proposicao_id, data_hora);
+
 -- O que foi coletado, quando, e o que a fonte disse sobre a versão.
 CREATE TABLE IF NOT EXISTS coletas (
   fonte TEXT NOT NULL,

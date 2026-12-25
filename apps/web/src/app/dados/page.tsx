@@ -34,6 +34,8 @@ const ROTAS: [string, string][] = [
   ['/api/deputado/{id}/despesas', 'Despesas da cota em um ano, com resumo por tipo, mês e fornecedor. Aceita ano e tipo.'],
   ['/api/legislatura', 'Legislatura corrente, com datas e fase, e as arquivadas.'],
   ['/api/fontes', 'O que foi coletado, de onde e quando.'],
+  ['/api/premio', 'Resultado do prêmio da legislatura, depois de divulgado: as categorias e o pódio de cada uma.'],
+  ['/api/premio/certificado/{codigo}', 'Um certificado do prêmio pelo código: situação, categoria, premiado e o SHA-256 do PDF.'],
   ['/health', 'Estado da API, data do último cálculo e versão da metodologia.'],
 ]
 

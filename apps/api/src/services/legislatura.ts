@@ -162,6 +162,11 @@ export function mesesDoAno(leg: Legislatura, ano: number): [number, number] | nu
   return [primeiro ? Number(leg.inicio.slice(5, 7)) : 1, ultimo ? Number(leg.fim.slice(5, 7)) : 12]
 }
 
+/** Data oficial do prêmio: 30 de novembro do último ano da legislatura. A apuração vai até esse dia, inclusive. */
+export function dataOficialDoPremio(leg: Legislatura): string {
+  return `${Number(leg.inicio.slice(0, 4)) + ANOS_POR_LEGISLATURA - 1}-11-30`
+}
+
 /** Janela de datas da legislatura inteira, no formato que a coleta usa. */
 export function periodoDaLegislatura(leg: Legislatura): { inicio: string; fim: string } {
   return { inicio: leg.inicio, fim: leg.fim }

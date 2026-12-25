@@ -19,7 +19,7 @@ const SITUACOES: { nome: string; texto: string }[] = [
   {
     nome: 'Ao abrir uma página',
     texto:
-      'O site não tem cadastro, newsletter, anúncio nem formulário para enviar dados. Ele não grava cookie próprio e não carrega script de medição de audiência.',
+      'O site não tem cadastro, newsletter, anúncio nem formulário que peça dado pessoal. Os campos de busca e de filtro não pedem dado pessoal: o texto digitado na busca é aplicado no seu navegador, sobre a lista já carregada, e não é enviado à API. Nas listas de deputados, o termo buscado e os filtros escolhidos ficam no endereço da página. O campo da conferência de certificado envia o código digitado à API do projeto para a consulta, e o código não fica guardado. O site não grava cookie próprio e não carrega script de medição de audiência.',
   },
   {
     nome: 'Ao consultar a API',
@@ -34,7 +34,7 @@ const SITUACOES: { nome: string; texto: string }[] = [
   {
     nome: 'Ao escrever para o projeto',
     texto:
-      'Recebemos o seu e-mail, o nome que você usar e o texto que enviar. Usamos a mensagem para responder e, se for uma contestação, para conferir o dado. A caixa de correio fica em serviço do Google.',
+      'Recebemos o seu e-mail, o nome que você usar e o texto que enviar. Usamos a mensagem para responder e, se for uma contestação, para conferir o dado. A caixa de correio fica em serviço do Google. Não mantemos lista de e-mails de cidadãos.',
   },
 ]
 
@@ -44,7 +44,7 @@ export default function PrivacidadePage() {
       <h1 className="titulo-pagina">Política de privacidade</h1>
       <p className="abertura mt-3 max-w-texto">
         Você consulta o {NOME} sem se identificar. Esta página diz o que acontece com os seus dados em cada situação e de onde vêm os dados dos
-        deputados. Texto em vigor desde 24/12/2026.
+        deputados. Texto em vigor desde 25/12/2026.
       </p>
 
       <Secao id="visitante" titulo="Dados de quem visita">
@@ -82,6 +82,11 @@ export default function PrivacidadePage() {
             ser guardado.
           </li>
         </Lista>
+        <P>
+          Enviamos uma mensagem por edição do prêmio ao e-mail institucional do gabinete, publicado pela Câmara, só aos primeiros lugares de cada
+          categoria. Guardamos o registro desse envio: endereço, data e resultado. O gabinete pode pedir para não receber, respondendo à mensagem ou
+          pelo <Link href="/contato/" className="ligacao">contato</Link>.
+        </P>
         <P>
           Para corrigir um dado, veja <Link href="/contato/#correcoes" className="ligacao">como contestar</Link>.
         </P>

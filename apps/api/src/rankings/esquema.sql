@@ -48,3 +48,53 @@ CREATE TABLE IF NOT EXISTS arquivos (
   gravado_em TEXT NOT NULL,
   PRIMARY KEY (legislatura, chave)
 );
+
+-- Prêmio da legislatura. A apuração (src/premio/edicoes.ts) fica inteira em JSON e não muda depois de aprovada.
+-- Nas tabelas do prêmio a coluna grande vem por último, para a leitura de estado e datas não passar pelo JSON nem pelo PDF.
+CREATE TABLE IF NOT EXISTS premio_edicoes (
+  id TEXT PRIMARY KEY,
+  legislatura INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('apurada', 'aprovada', 'divulgada')),
+  -- SHA-256 das categorias e da população, sem a data da apuração.
+  sha256 TEXT NOT NULL,
+  apurada_em TEXT NOT NULL,
+  aprovada_em TEXT,
+  divulgada_em TEXT,
+  apuracao TEXT NOT NULL,
+  CHECK ((status = 'apurada') = (aprovada_em IS NULL)),
+  CHECK ((status = 'divulgada') = (divulgada_em IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_premio_divulgada ON premio_edicoes(legislatura) WHERE status = 'divulgada';
+
+-- Certificado emitido não se apaga nem se altera: o errado é revogado, com motivo público.
+CREATE TABLE IF NOT EXISTS premio_certificados (
+  codigo TEXT PRIMARY KEY,
+  edicao_id TEXT NOT NULL REFERENCES premio_edicoes(id),
+  categoria_id TEXT NOT NULL,
+  deputado_id INTEGER NOT NULL,
+  pdf_sha256 TEXT NOT NULL,
+  emitido_em TEXT NOT NULL,
+  revogado_em TEXT,
+  motivo TEXT,
+  -- DadosCertificado (src/premio/tipos.ts): o que o PDF mostra.
+  dados TEXT NOT NULL,
+  pdf BLOB NOT NULL,
+  CHECK ((revogado_em IS NULL) = (motivo IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_premio_certificado_valido ON premio_certificados(edicao_id, categoria_id) WHERE revogado_em IS NULL;
+
+-- E-mails aos gabinetes. A linha entra como 'enviando' antes do pedido ao provedor e depois vira 'aceito' ou 'falhou'.
+CREATE TABLE IF NOT EXISTS premio_envios (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  edicao_id TEXT NOT NULL REFERENCES premio_edicoes(id),
+  deputado_id INTEGER NOT NULL,
+  destinatario TEXT NOT NULL,
+  tipo TEXT NOT NULL CHECK (tipo IN ('prova', 'oficial')),
+  status TEXT NOT NULL CHECK (status IN ('enviando', 'aceito', 'falhou')),
+  provedor_id TEXT,
+  erro TEXT,
+  iniciado_em TEXT NOT NULL,
+  concluido_em TEXT
+);
+-- Um envio oficial por edição e deputado. O 'enviando' também ocupa a vaga: envio sem resposta não se repete sem alguém conferir.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_premio_envio_oficial ON premio_envios(edicao_id, deputado_id) WHERE tipo = 'oficial' AND status IN ('enviando', 'aceito');

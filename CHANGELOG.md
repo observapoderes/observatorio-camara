@@ -1,5 +1,19 @@
 # Mudanças
 
+## 0.2.0 (25/12/2026)
+
+- Prêmio Observatório da Câmara: a página `/premiacao/` traz as regras, as ressalvas e o resultado da legislatura. O resultado é lido da API e aparece ou some com a divulgação, sem nova publicação do site.
+- Consulta de certificado em `/premiacao/verificar/`: diz se o código é válido, revogado ou inexistente e mostra o SHA-256 do PDF. O QR do certificado abre a consulta. Certificado revogado também aparece em `/premiacao/`, na categoria, com a data e o motivo; o resultado publicado não é refeito.
+- API: `GET /api/premio`, que responde 404 enquanto o resultado não foi divulgado, e `GET /api/premio/certificado/:codigo`.
+- Apuração, aprovação, divulgação, recolhimento e revogação pela linha de comando, sempre à mão. Os passos estão no guia de operação. A apuração pode sair de uma coleta guardada (`premio apurar --fontes=<arquivo.db>`); o nome e o SHA-256 do arquivo ficam gravados na edição.
+- O certificado traz o cargo de quem estava em exercício na data oficial e, para quem não estava, diz que exerceu o mandato na legislatura.
+- A metodologia ganhou a seção do prêmio, e a página `/metodologia/` aponta para ele.
+- Apuração do prêmio: quando a situação publicada de uma proposta tem data posterior à data oficial, a etapa vem de evento datado da tramitação oficial (norma, etapa 4; fim do prazo de recurso na Mesa, etapa 2). Antes, qualquer andamento depois da data oficial apagava a prova da situação, mesmo a de norma antiga. O ranking do site não muda.
+- Envio dos certificados por e-mail ao endereço institucional de cada gabinete premiado, pela linha de comando: lista e prévia sem rede, prova a um endereço de teste e envio oficial com confirmação do número de destinatários. Quem não tem endereço publicado pela Câmara não recebe mensagem e pode pedir o arquivo pelo contato. Envio sem resposta clara do provedor fica marcado como incerto e não se repete sozinho.
+- A página de privacidade descreve os campos de busca, a conferência de certificado e o e-mail enviado aos gabinetes premiados.
+
+Para voltar atrás: `pnpm --filter api premio recolher` tira o resultado do ar sem publicar nada; API e site voltam à versão anterior como nas outras versões.
+
 ## 0.1.4 (24/12/2026)
 
 - A página do código aponta para o espelho público do pacote no GitHub. O pacote do site, com o SHA-256, continua sendo a referência para conferir.

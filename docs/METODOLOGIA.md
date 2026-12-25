@@ -352,7 +352,45 @@ A coleta guarda cópia local, respeita intervalo entre pedidos e pode ser interr
 
 A fonte muda todo dia. Para conferir uma nota publicada, compare a data da coleta mostrada ao lado dela.
 
-## 10. Histórico de versões
+## 10. Prêmio
+
+O Prêmio Observatório da Câmara reconhece a atividade registrada na legislatura. Não tem fórmula nem peso próprios: usa o índice descrito nas seções anteriores, calculado com corte na data oficial. Não há inscrição, indicação nem votação. O resultado fica em `/premiacao/`.
+
+- **Data oficial.** 30 de novembro do último ano da legislatura. Entram os registros do primeiro dia da legislatura até essa data, inclusive. Na 57ª: de 01/02/2023 a 30/11/2026.
+- **Quem concorre.** Quem tem ao menos 24 meses de exercício até a data oficial, a mesma régua da posição. Quem já saiu do exercício concorre do mesmo jeito, e o resultado marca quem estava fora na data oficial.
+- **Categorias.** São 38: o Grande Prêmio (todo o país), 5 regiões, 27 unidades da federação (26 estados e o Distrito Federal) e as 5 dimensões do índice.
+- **Ordem.** A do índice: nota, depois nota sem encolhimento, meses de exercício e nome. No país, na região e no estado vale a posição já calculada, sem nova ordenação.
+- **Dimensões.** Vale a nota da dimensão. No empate, vale a posição geral.
+- **Cota.** Entram os meses cujo prazo de 90 dias para a apresentação de documentos já tinha vencido na data oficial.
+- **Acúmulo.** É permitido: o mesmo deputado pode vencer em mais de uma categoria.
+- **Pódio e certificado.** Cada categoria mostra até três lugares, com a nota que a ordena e a posição geral com a faixa. O certificado é emitido só para o primeiro lugar, em PDF, com um código no formato `OC57-XXXXXXXX` (8 caracteres do alfabeto de Crockford, sem I, L, O e U), e enviado ao e-mail institucional do gabinete publicado pela Câmara. Quem não tem endereço publicado pode pedir o arquivo pelo contato. O certificado traz o cargo de quem estava em exercício na data oficial; para quem não estava, diz que exerceu o mandato na legislatura.
+- **Revogação.** Erro confirmado depois da divulgação leva à revogação do certificado, com motivo público, que aparece na conferência do código e na página do resultado, na categoria. O resultado publicado não é refeito.
+- **Conferência.** `/premiacao/verificar/` diz se o código é de certificado válido ou revogado e mostra o SHA-256 do PDF emitido. O SHA-256 da apuração é o do JSON `{"categorias":...,"populacao":...}`, na ordem da resposta de `GET /api/premio`.
+- **Etapas.** A edição é apurada depois da data oficial e só com coleta posterior a ela. Enquanto está apurada, pode ser apurada de novo. Aprovada, tem os certificados emitidos e não muda mais. Divulgada, aparece na API e no site; pode ser recolhida sem perder a aprovação.
+- **Revogação.** Certificado emitido com erro é revogado, sem ser apagado. O motivo é público e a revogação não se desfaz.
+
+**Etapa de tramitação na data oficial.** A Câmara publica só a situação atual de cada proposta, e a data que a acompanha é a da última tramitação, não a do dia em que a proposta chegou àquela situação. A fonte não publica o histórico da situação. Como a apuração é feita depois da data oficial, a proposta com qualquer andamento posterior ficaria sem a prova dada pela situação (seção 4.2), mesmo sendo norma há mais de um ano.
+
+A regra: situação com data posterior à data oficial só prova etapa se um evento datado da tramitação oficial (`/proposicoes/{id}/tramitacoes`), até a data oficial, a estabelece. A etapa contada nunca passa da etapa da situação atual. A apuração lê a tramitação das propostas de primeiro autor deputado em que a situação atual prova etapa acima da contada sem ela. O campo de situação daquela lista não é usado, porque repete a situação atual. Se a fonte não entrega alguma lista, a apuração para.
+
+Os eventos da tabela são escolhidos pelo sentido: entra o que, no processo legislativo, quer dizer que a proposta chegou à etapa. A escolha é validada por medida, no banco de 24/12/2026: entre as propostas normativas que têm o evento como último andamento, fora as apensadas e as arquivadas, a situação precisa ser a correspondente em pelo menos 95% dos casos, com pelo menos 10 casos. A medida não basta para entrar: publicações e recebimentos registrados depois da etapa também passam de 95% e ficam fora, porque não a estabelecem.
+
+| Evento da tramitação (tipo) | Etapa | Medida | Entra |
+|---|---|---|---|
+| Transformação em Norma Jurídica (251) | 4 | 35 de 35 | sim |
+| Transformado em Norma Jurídica com Veto Parcial (1012) | 4 | 27 de 28 (96,4%) | sim |
+| Encerramento de Prazo na Mesa (600): fim do prazo de recurso contra a apreciação conclusiva, depois do qual a proposta aguarda a redação final | 2 | 413 de 434 (95,2%) | sim |
+| Aprovação de Urgência no Plenário (196) | 1 | 11 de 12 (91,7%) | não, abaixo de 95% |
+| Remessa ao Senado Federal (128) | 2 | 4 de 4 | não, menos de 10 casos |
+| Vetado Totalmente (1013) | 3 | 5 de 5 | não, menos de 10 casos |
+
+O envio à redação final fica fora por não ter medida possível: nenhuma proposta o tem como último andamento.
+
+Sobra um limite: a situação que valia na data oficial e hoje não vale mais não é recuperada. Na 57ª Legislatura, 7 propostas que viraram norma entre 03 e 09/12/2026 já tinham sido remetidas à sanção em novembro. O aviso da remessa vem com tipo de evento genérico, fora da tabela, e elas contam na etapa 2, não na 3. Com a etapa 3, nenhum lugar de pódio mudaria; 49 das 114 linhas de pódio mostrariam nota ou posição geral diferente, com até 0,2 ponto na nota. A edição guarda, para auditoria, as propostas cuja etapa veio da tramitação. O ranking do site não passa por esse caminho.
+
+O prêmio herda os limites do índice (seção 7): mede atividade registrada nos dados abertos, não mérito, e a versão 1 é preliminar. A edição guarda a versão da metodologia com que foi apurada.
+
+## 11. Histórico de versões
 
 | Versão | Data | O que mudou |
 |---|---|---|
@@ -360,7 +398,7 @@ A fonte muda todo dia. Para conferir uma nota publicada, compare a data da colet
 
 Mudança de fórmula, peso ou fonte cria versão nova. Nota de uma versão não se compara com nota de outra.
 
-## 11. Referências
+## 12. Referências
 
 Artigos e livros, com o nível de leitura de cada um em [04]:
 

@@ -8,6 +8,7 @@ import { CONFIG, origensPermitidas } from '../config'
 import { API_URL } from '../fontes/api-camara'
 import type { BancoFontes } from '../fontes/banco'
 import { TIPOS_NORMATIVOS } from '../calculo/etapas'
+import { certificadoDivulgado, normalizarCodigo, premioDivulgado, SQL_VERSAO_PREMIO } from '../premio/edicoes'
 import { linhaDoDeputado, linhasDoRanking, rankingVigente, type BancoRankings, type CabecalhoRanking } from '../rankings/banco'
 import { montarCsv } from '../rankings/csv'
 import { fechamentoPrevisto } from '../rankings/fechamento'
@@ -42,8 +43,8 @@ export function criarApp(ctx: Contexto): Hono {
   const permitir = criarLimitePorJanela(ctx.limitePorMinuto ?? 120, 60_000)
   // O banco é síncrono: a consulta mais pesada ocupa o processo por uns 30 ms. Com este teto, sobra folga mesmo se muitos endereços insistirem.
   const permitirGeral = criarLimitePorJanela(ctx.limiteGeral ?? 900, 60_000)
-  const lerVersao = ctx.rankings.prepare(`SELECT (SELECT max(id) FROM rankings) || ':' || (SELECT count(*) FROM legislaturas WHERE status = 'encerrada') AS v`)
-  /** Muda a cada ranking gravado, a cada encerramento e à meia-noite: a cópia em memória nunca atravessa um recálculo. */
+  const lerVersao = ctx.rankings.prepare(`SELECT (SELECT max(id) FROM rankings) || ':' || (SELECT count(*) FROM legislaturas WHERE status = 'encerrada') || ':' || ${SQL_VERSAO_PREMIO} AS v`)
+  /** Muda a cada ranking gravado, a cada encerramento, a cada mudança pública do prêmio e à meia-noite: a cópia em memória nunca atravessa nenhum deles. */
   const versao = () => `${(lerVersao.get() as { v: string | null }).v}:${hojeBrasilia(ctx.relogio)}`
   const memoria = criarMemoria(300_000, 48 * 1024 * 1024)
   const lidos = new Map<number, ReturnType<typeof linhasDoRanking>>()
@@ -133,7 +134,8 @@ export function criarApp(ctx: Contexto): Hono {
   })
   app.onError((err, c) => {
     if (err instanceof Recusa) return c.json({ erro: err.message }, err.status)
-    console.error('[api]', c.req.path, err)
+    // O caminho da conferência de certificado traz o código digitado: o registro guarda a rota, não o código.
+    console.error('[api]', c.req.path.replace(/(\/premio\/certificado\/).+$/, '$1[código]'), err)
     return c.json({ erro: 'Erro interno.' }, 500)
   })
   app.notFound((c) => c.json({ erro: 'Endereço não encontrado.' }, 404))
@@ -251,6 +253,19 @@ export function criarApp(ctx: Contexto): Hono {
     const tipo = c.req.query('tipo')?.slice(0, 200) || undefined
     const dep = { id: a.id, uf: a.linha.avaliacao.uf, exercicio: a.linha.detalhe.exercicio }
     return c.json(lista(a, p, `${API_URL}/deputados/${a.id}/despesas?ano=${qual}`, ['despesas', `${a.id}:${qual}`], { ano: qual, ...consultas.despesas(a.fontes, dep, a.janela, p, qual, tipo) }))
+  })
+
+  app.get('/api/premio', (c) => {
+    const premio = premioDivulgado(ctx.rankings, daConsulta(c).numero)
+    if (!premio) throw new Recusa(404, 'O resultado do prêmio desta legislatura não está divulgado.')
+    return c.json(premio)
+  })
+  app.get('/api/premio/certificado/:codigo', (c) => {
+    const codigo = normalizarCodigo(c.req.param('codigo'))
+    if (!codigo) throw new Recusa(400, 'Código de certificado inválido.')
+    const certificado = certificadoDivulgado(ctx.rankings, codigo)
+    if (!certificado) throw new Recusa(404, 'Nenhum certificado divulgado tem este código.')
+    return c.json(certificado)
   })
 
   return app

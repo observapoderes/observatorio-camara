@@ -60,6 +60,7 @@ const GRUPOS_RODAPE: { titulo: string; itens: { href: string; rotulo: string; ex
       { href: '/metodologia/', rotulo: 'Como é calculado' },
       { href: '/dados/', rotulo: 'Dados' },
       { href: '/codigo/', rotulo: 'Código' },
+      { href: '/premiacao/verificar/', rotulo: 'Conferir um certificado' },
       { href: 'https://dadosabertos.camara.leg.br', rotulo: 'Fonte: Dados Abertos da Câmara', externo: true },
     ],
   },
@@ -74,6 +75,7 @@ const GRUPOS_RODAPE: { titulo: string; itens: { href: string; rotulo: string; ex
     titulo: 'Sobre',
     itens: [
       { href: '/sobre/', rotulo: 'Sobre o projeto' },
+      { href: '/premiacao/', rotulo: 'Prêmio' },
       { href: '/marca/', rotulo: 'Identidade visual' },
       { href: '/termos/', rotulo: 'Termos de uso' },
       { href: '/privacidade/', rotulo: 'Política de privacidade' },

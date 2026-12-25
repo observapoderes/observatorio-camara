@@ -24,6 +24,10 @@ export function abrirFontes(caminho: string, opcoes: { somenteLeitura?: boolean 
   return db
 }
 
+/** As tabelas que o esquema cria: é por elas que se reconhece um banco das fontes. */
+export const tabelasDoEsquema = (): string[] =>
+  [...readFileSync(ESQUEMA, 'utf8').matchAll(/^CREATE TABLE IF NOT EXISTS (\w+)/gm)].map((m) => m[1])
+
 /**
  * Banco criado por versão anterior: acrescenta a coluna que falta e esquece a coleta daquele arquivo,
  * para a próxima execução importá-lo de novo com o campo preenchido.

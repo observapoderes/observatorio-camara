@@ -8,7 +8,10 @@ import { ambiente, caminhoRankings, executar } from './ambiente'
 
 executar('api', () => {
   const { raiz, relogio } = ambiente()
-  const rankings = abrirRankings(caminhoRankings(raiz), { somenteLeitura: true })
+  const arquivo = caminhoRankings(raiz)
+  // Versão nova pode trazer tabela nova, e a conexão de leitura não a cria: completa o esquema antes.
+  if (existsSync(arquivo)) abrirRankings(arquivo).close()
+  const rankings = abrirRankings(arquivo, { somenteLeitura: true })
   const abertos = new Map<number, BancoFontes>()
   const fontes = (n: number): BancoFontes | null => {
     const aberto = abertos.get(n)

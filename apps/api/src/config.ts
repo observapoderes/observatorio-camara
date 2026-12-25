@@ -10,6 +10,9 @@ export const CONFIG = {
   indiceNome: texto('INDICE_NOME', 'Índice de Desempenho dos Deputados'),
   siteUrl: texto('SITE_URL', 'https://camara.observasenado.org').replace(/\/+$/, ''),
   apiUrl: texto('API_URL', 'https://api-camara.observasenado.org').replace(/\/+$/, ''),
+  /** Remetente e endereço de resposta dos e-mails que o projeto envia. */
+  emailRemetente: texto('EMAIL_REMETENTE', 'Observatório da Câmara <camara@observasenado.org>'),
+  emailResposta: texto('EMAIL_RESPOSTA', 'contato@observasenado.org'),
 } as const
 
 /** Origens que o navegador pode usar para ler a API: o site e, se houver, as extras separadas por vírgula. */

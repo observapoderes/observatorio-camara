@@ -33,6 +33,7 @@ const INDICE_DA_PAGINA: [string, string][] = [
   ['cota', 'Uso da cota parlamentar'],
   ['tribuna', 'Tribuna, fora da nota'],
   ['posicao', 'Posição e faixa de posição'],
+  ['premio', 'Prêmio da legislatura'],
   ['travas', 'Quando o cálculo para'],
   ['fontes', 'Fontes'],
   ['conferencia', 'Conferência'],
@@ -549,6 +550,20 @@ E' = (E × n + média da referência × 12) / (n + 12)`}</Bloco>
         <P>
           Já fizemos comparações entre regras alternativas com os deputados em exercício. Elas precisam ser refeitas com todos os que exerceram o
           mandato, e por isso os resultados ainda não estão nesta página.
+        </P>
+      </Secao>
+
+      <Secao id="premio" titulo="Prêmio da legislatura">
+        <P>
+          O Prêmio {NOME} usa este mesmo índice, sem fórmula nem peso próprios. A conta é refeita com os registros até 30 de novembro do último ano
+          da legislatura, e concorre quem tem ao menos 24 meses de exercício até essa data. São 38 categorias: o país, as 5 regiões, as 27 unidades
+          da federação (26 estados e o Distrito Federal) e as 5 dimensões.
+        </P>
+        <P>
+          Como a nota, o prêmio descreve atividade registrada e não avalia mérito.{' '}
+          <Link href="/premiacao/" prefetch={false} className="ligacao">
+            Ver as regras e o resultado do prêmio
+          </Link>
         </P>
       </Secao>
 

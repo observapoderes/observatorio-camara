@@ -6,6 +6,10 @@
  * 4 virou norma. Vale a maior etapa com prova na votação ou na situação oficial. Arquivamento posterior
  * não apaga a etapa: a fonte só publica a última situação, então a prova que ela deu é guardada quando vista
  * (tabela situacoes_vistas) e continua valendo depois de um andamento posterior. Regras e conferência: docs/METODOLOGIA.md e docs/levantamento/03.
+ *
+ * Com corte anterior ao dia do cálculo (prêmio), a situação publicada pode ter data posterior ao corte: a data dela é a do
+ * último andamento, não a do dia em que a proposta chegou lá. Nesse caso a etapa só conta se um evento datado da tramitação
+ * oficial, até o corte, a estabelece (EVENTOS_DE_ETAPA). O ranking do site não passa por esse caminho.
  */
 import type { BancoFontes } from '../fontes/banco'
 
@@ -20,7 +24,7 @@ export const ROTULO_ETAPA: Record<Etapa, string> = {
   4: 'Virou norma',
 }
 
-export interface Evidencia { etapa: Etapa; data: string | null; origem: 'votacao' | 'situacao'; descricao: string; votacaoId?: string }
+export interface Evidencia { etapa: Etapa; data: string | null; origem: 'votacao' | 'situacao' | 'tramitacao'; descricao: string; votacaoId?: string }
 export interface Andamento { etapa: Etapa; evidencias: Evidencia[] }
 
 /** Situação oficial (`idSituacao`) que prova etapa. A 924 (pronta para pauta) só vale no Plenário. */
@@ -38,6 +42,38 @@ export const etapaDaSituacao = (situacaoId: number | null, orgao: string | null)
   const s = situacaoId === null ? undefined : SITUACOES[situacaoId]
   return s && (!s.soPlenario || orgao === 'PLEN') ? { etapa: s.etapa, descricao: s.descricao } : null
 }
+
+/**
+ * Evento da tramitação oficial que estabelece etapa, pelo tipo (`codTipoTramitacao`) e, quando indicado, pelo órgão.
+ * O campo de situação daquela lista não serve: não é histórico, repete a situação atual da proposta em cada órgão.
+ *
+ * Entra o tipo que acerta a situação em pelo menos 95% dos casos, com pelo menos 10 casos. A medida, no banco das fontes
+ * de 24/12/2026: entre as normativas cujo último evento é do tipo (fora as apensadas, em "Tramitando em Conjunto", e as
+ * arquivadas), quantas estão na situação que ele estabeleceria.
+ */
+export const EVENTOS_DE_ETAPA: readonly { tipo: number; orgao?: string; etapa: Etapa }[] = [
+  // Transformação em Norma Jurídica: 35 de 35 na situação 1140.
+  { tipo: 251, etapa: 4 },
+  // Transformado em Norma Jurídica com Veto Parcial: 27 de 28 na 1140 (96,4%); a outra aguardava autógrafos.
+  { tipo: 1012, etapa: 4 },
+  // Encerramento de Prazo na Mesa, o do recurso contra a apreciação conclusiva: 413 de 434 na 1270, aguardando envio à
+  // redação final (95,2%). As demais: 10 com recurso, 8 retiradas pelo autor, 2 já no Senado e 1 devolvida ao autor.
+  { tipo: 600, orgao: 'MESA', etapa: 2 },
+]
+/*
+ * Avaliados e deixados de fora, com a mesma medida:
+ * - 196, Aprovação de Urgência, para a 924 no Plenário: 11 de 12 (91,7%); a outra ficou em "Aguardando Parecer".
+ * - 128, Remessa ao Senado Federal, para a 926: 4 de 4, menos de 10 casos.
+ * - 1013, Vetado Totalmente, para a 939: 5 de 5, menos de 10 casos.
+ * - 190, Expedição de Documento, que registra as remessas ao Senado e à sanção: 261 de 310 na 926 (84,2%).
+ * - 113, Envio para a redação Final, e 239, Aprovação da Redação Final: nenhuma proposta os tem como último evento,
+ *   então não há medida. A redação final aprovada quase sempre já conta pela votação: nas 84 listas lidas na apuração
+ *   da 57ª, 7 das 8 propostas com o 239 até o corte; a oitava virou norma antes dele.
+ * A remessa à sanção não apareceu com tipo próprio: nas listas lidas vem como 190 ou 100.
+ */
+
+export const etapaDoEvento = (tipoId: number | null, orgao: string | null): Etapa | null =>
+  EVENTOS_DE_ETAPA.find((r) => r.tipo === tipoId && (r.orgao === undefined || r.orgao === orgao))?.etapa ?? null
 
 const CONTRA = /pela rejei|pela inconstitucional|pela injuridic|pela inadequa|pela incompatib|pela inadmissib|prejudicialidade/
 const A_FAVOR = /pela aprovação|pela admissibilidade|pela constitucionalidade|pela adequação|pela compatibilidade|não implicação|pela não implica/
@@ -63,15 +99,26 @@ export function etapaDaVotacao(orgao: string | null, descricao: string, textoDoP
 }
 
 interface SituacaoVista { proposicao_id: number; etapa: Etapa; status_em: string; descricao: string }
+type Janela = { inicio: string; fim: string }
+/** Proposta cuja situação de prova tem data posterior ao fim da janela e vale mais que a etapa contada sem ela. */
+interface Posterior { id: number; teto: Etapa }
 
-/** Andamento de cada proposição normativa apresentada na janela. Sem evidência, a proposição sai com etapa 0. */
-export function andamentos(db: BancoFontes, janela: { inicio: string; fim: string }): Map<number, Andamento> {
+export interface OpcoesAndamentos {
+  /** Corte anterior ao dia do cálculo: a situação datada depois dele só prova etapa por evento da tramitação oficial. */
+  pelaTramitacao?: boolean
+}
+/** Proposta cuja etapa veio da tramitação oficial: o que a apuração guarda para auditoria. */
+export interface EtapaPelaTramitacao { id: number; sigla: string; numero: number | null; ano: number | null; antes: Etapa; etapa: Etapa; data: string; evento: string }
+
+/** Andamento pelas votações e pela situação datada até o fim da janela, e as propostas com situação de prova posterior a ele. */
+function contar(db: BancoFontes, janela: Janela): { mapa: Map<number, Andamento>; posteriores: Posterior[] } {
   const tipos = TIPOS_NORMATIVOS.map((t) => `'${t}'`).join(', ')
   const mapa = new Map<number, Andamento>()
   const props = db.prepare(
     `SELECT id, orgao, situacao_id, status_em FROM proposicoes WHERE sigla IN (${tipos}) AND substr(apresentacao, 1, 10) BETWEEN ? AND ?`,
   ).all(janela.inicio, janela.fim) as { id: number; orgao: string | null; situacao_id: number | null; status_em: string | null }[]
   for (const p of props) mapa.set(p.id, { etapa: 0, evidencias: [] })
+  const posteriores: Posterior[] = []
 
   const vistas = new Map<number, SituacaoVista[]>()
   for (const v of db.prepare(`SELECT proposicao_id, etapa, status_em, descricao FROM situacoes_vistas WHERE substr(status_em, 1, 10) <= ? ORDER BY status_em`).all(janela.fim) as SituacaoVista[]) {
@@ -102,8 +149,68 @@ export function andamentos(db: BancoFontes, janela: { inicio: string; fim: strin
     // Situação posterior ao fim da janela (legislatura encerrada) não conta para ela.
     if (s && quando.slice(0, 10) <= janela.fim) a.evidencias.push({ etapa: s.etapa, data: quando.slice(0, 10) || null, origem: 'situacao', descricao: s.descricao })
     for (const e of a.evidencias) if (e.etapa > a.etapa) a.etapa = e.etapa
+    if (s && quando.slice(0, 10) > janela.fim && s.etapa > a.etapa) posteriores.push({ id: p.id, teto: s.etapa })
   }
-  return mapa
+  return { mapa, posteriores }
+}
+
+/** Só a proposta com deputado como primeiro autor entra na nota de alguém (brutos.ts): as outras não pedem consulta à fonte. */
+function naNota(db: BancoFontes, posteriores: Posterior[]): Posterior[] {
+  const tem = db.prepare(
+    `SELECT 1 FROM proposicoes p WHERE p.id = ? AND coalesce(p.cod_tipo, 0) <> 400
+       AND EXISTS (SELECT 1 FROM autores a WHERE a.proposicao_id = p.id AND a.proponente = 1 AND a.ordem = 1 AND a.deputado_id IS NOT NULL)`,
+  )
+  return posteriores.filter((p) => tem.get(p.id))
+}
+
+/** Propostas de que a apuração com corte em `janela.fim` precisa ler a tramitação oficial antes de calcular. */
+export const precisamDeTramitacao = (db: BancoFontes, janela: Janela): number[] =>
+  naNota(db, contar(db, janela).posteriores).map((p) => p.id).sort((a, b) => a - b)
+
+/**
+ * A etapa no corte é a que uma coleta feita naquele dia teria mostrado. Evento posterior ao corte não conta, e a etapa
+ * nunca passa da que a situação de hoje prova. Sem a lista de alguma proposta, para: nota com buraco não se apura.
+ */
+function provarPelaTramitacao(db: BancoFontes, fim: string, mapa: Map<number, Andamento>, pendentes: Posterior[]): EtapaPelaTramitacao[] {
+  const coletada = db.prepare(`SELECT 1 FROM coletas WHERE fonte = 'tramitacoes' AND chave = ?`)
+  const faltam = pendentes.filter((p) => !coletada.get(String(p.id)))
+  if (faltam.length > 0) {
+    throw new Error(`apuração interrompida: falta a tramitação oficial de ${faltam.length} proposta(s) (${faltam.slice(0, 5).map((p) => p.id).join(', ')})`)
+  }
+  const eventos = db.prepare(
+    `SELECT data_hora, orgao, tipo_id, tipo FROM tramitacoes WHERE proposicao_id = ? AND substr(data_hora, 1, 10) <= ? ORDER BY data_hora, sequencia`,
+  )
+  const identificar = db.prepare(`SELECT sigla, numero, ano FROM proposicoes WHERE id = ?`)
+  const provas: EtapaPelaTramitacao[] = []
+  for (const p of pendentes) {
+    const a = mapa.get(p.id)!
+    const antes = a.etapa
+    for (const e of eventos.all(p.id, fim) as { data_hora: string; orgao: string | null; tipo_id: number | null; tipo: string | null }[]) {
+      const etapa = etapaDoEvento(e.tipo_id, e.orgao)
+      if (etapa === null) continue
+      a.evidencias.push({
+        etapa: Math.min(etapa, p.teto) as Etapa, data: e.data_hora.slice(0, 10), origem: 'tramitacao',
+        descricao: `Tramitação oficial, ${e.orgao ?? 'sem órgão'}: ${e.tipo ?? e.tipo_id}`.slice(0, 200),
+      })
+    }
+    for (const e of a.evidencias) if (e.etapa > a.etapa) a.etapa = e.etapa
+    if (a.etapa === antes) continue
+    // Acima da etapa de antes só há prova da tramitação, e a primeira é a data em que a proposta chegou lá.
+    const prova = a.evidencias.find((e) => e.etapa === a.etapa)!
+    const { sigla, numero, ano } = identificar.get(p.id) as { sigla: string; numero: number | null; ano: number | null }
+    provas.push({ id: p.id, sigla, numero, ano, antes, etapa: a.etapa, data: prova.data!, evento: prova.descricao })
+  }
+  return provas
+}
+
+function apurarAndamentos(db: BancoFontes, janela: Janela, o: OpcoesAndamentos): { mapa: Map<number, Andamento>; provas: EtapaPelaTramitacao[] } {
+  const { mapa, posteriores } = contar(db, janela)
+  return { mapa, provas: o.pelaTramitacao ? provarPelaTramitacao(db, janela.fim, mapa, naNota(db, posteriores)) : [] }
+}
+
+/** Andamento de cada proposição normativa apresentada na janela. Sem evidência, a proposição sai com etapa 0. */
+export function andamentos(db: BancoFontes, janela: Janela, o: OpcoesAndamentos = {}): Map<number, Andamento> {
+  return apurarAndamentos(db, janela, o).mapa
 }
 
 /**
@@ -125,10 +232,10 @@ function guardarSituacoes(db: BancoFontes, fim: string): void {
   })()
 }
 
-/** Guarda o andamento no banco das fontes, para a lista de proposições do perfil não refazer a conta. */
-export function gravarAndamentos(db: BancoFontes, janela: { inicio: string; fim: string }): void {
+/** Guarda o andamento no banco das fontes, para a lista de proposições do perfil não refazer a conta. Devolve as etapas que vieram da tramitação. */
+export function gravarAndamentos(db: BancoFontes, janela: Janela, o: OpcoesAndamentos = {}): EtapaPelaTramitacao[] {
   guardarSituacoes(db, janela.fim)
-  const mapa = andamentos(db, janela)
+  const { mapa, provas } = apurarAndamentos(db, janela, o)
   db.transaction(() => {
     db.exec(`DELETE FROM andamentos`)
     const inserir = db.prepare(`INSERT INTO andamentos (proposicao_id, etapa, evidencia_data, evidencia) VALUES (?, ?, ?, ?)`)
@@ -138,4 +245,5 @@ export function gravarAndamentos(db: BancoFontes, janela: { inicio: string; fim:
       inserir.run(id, a.etapa, e?.data ?? null, e?.descricao ?? null)
     }
   })()
+  return provas
 }

@@ -187,3 +187,79 @@ export interface RespostaLegislatura {
 export interface RespostaFontes extends Pick<Envelope, 'legislatura'> {
   data: { fonte: string; url: string | null; coletadoEm: string; publicadoEm: string | null; linhas: number }[]
 }
+
+export type EixoPremio = 'geral' | 'regiao' | 'estado' | 'dimensao'
+
+/** Um lugar no pódio. Notas, meses e situação são os da data oficial do prêmio, não os de hoje. */
+export interface Premiado {
+  lugar: number
+  deputadoId: number
+  nome: string
+  partido: string
+  uf: string
+  fotoUrl: string | null
+  emExercicio: boolean
+  meses: number
+  nota: number
+  posicaoGeral: number
+  faixa: [number, number] | null
+  /** O que ordena a categoria: a nota do índice ou a da dimensão. */
+  valor: number
+}
+
+export interface CategoriaPremio {
+  id: string
+  eixo: EixoPremio
+  titulo: string
+  descricao: string
+  /** UF, sigla da região ou chave da dimensão; nulo na categoria geral. */
+  recorte: string | null
+  concorrentes: number
+  /** Até três lugares; o primeiro é quem recebe o prêmio. */
+  podio: Premiado[]
+}
+
+/** GET /api/premio?legislatura=57. Responde 404 enquanto o resultado não estiver divulgado. */
+export interface RespostaPremio extends Pick<Envelope, 'legislatura'> {
+  edicao: string
+  titulo: string
+  periodo: { inicio: string; fim: string }
+  metodologia: string
+  apuradoEm: string
+  divulgadoEm: string
+  /** SHA-256 da apuração (categorias e população). */
+  sha256: string
+  mesesMinReferencia: number
+  mesesMinPremio: number
+  populacao: { avaliados: number; referencia: number; concorrentes: number }
+  categorias: CategoriaPremio[]
+  /**
+   * Certificados revogados depois da divulgação, um por categoria atingida; vazio quando não há. A revogação não refaz
+   * o resultado: o pódio continua o da apuração, e a página marca a categoria com a data e o motivo. Fica fora do SHA-256.
+   */
+  revogados: CertificadoRevogado[]
+}
+
+export interface CertificadoRevogado {
+  /** O `id` da categoria. */
+  categoria: string
+  codigo: string
+  revogadoEm: string
+  /** Texto público, escrito por quem revogou. */
+  motivo: string
+}
+
+/** GET /api/premio/certificado/:codigo */
+export interface RespostaCertificado {
+  codigo: string
+  situacao: 'valido' | 'revogado'
+  revogadoEm: string | null
+  motivo: string | null
+  edicao: { id: string; titulo: string; periodo: { inicio: string; fim: string } }
+  categoria: { id: string; titulo: string }
+  premiado: { deputadoId: number; nome: string; partido: string; uf: string }
+  valor: number
+  emitidoEm: string
+  /** SHA-256 do PDF entregue ao gabinete. */
+  pdfSha256: string
+}
