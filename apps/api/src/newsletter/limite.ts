@@ -11,6 +11,11 @@ export function contarEventos(db: BancoNewsletter, balde: string, janelaMs: numb
   return (db.prepare(`SELECT count(*) AS n FROM limite_eventos WHERE balde = ? AND em > ?`).get(balde, agora - janelaMs) as { n: number }).n
 }
 
+/** Eventos do balde a partir de um instante, inclusive. */
+export function contarEventosDesde(db: BancoNewsletter, balde: string, desde: number): number {
+  return (db.prepare(`SELECT count(*) AS n FROM limite_eventos WHERE balde = ? AND em >= ?`).get(balde, desde) as { n: number }).n
+}
+
 /** Registra uma tentativa e devolve o número dela, para desfazer se a falha for do serviço. */
 export function registrarEvento(db: BancoNewsletter, balde: string, agora: number): number {
   limparEventos(db, agora)

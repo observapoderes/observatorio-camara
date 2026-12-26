@@ -11,7 +11,7 @@ import { novoToken, pseudonimo } from './assinatura'
 import { instante, semRastro, type BancoNewsletter, type SituacaoEdicao, type SituacaoInscrito } from './banco'
 import { DIAS_DA_CONFIRMACAO, cabecalhosCancelamento, emailDeBoasVindas, emailDeConfirmacao, remetente, type Email } from './email'
 import type { Entrega, Mensagem, Transporte } from './envio'
-import { contarEventos, limparEventos, registrarEvento } from './limite'
+import { contarEventos, desfazerEvento, limparEventos, registrarEvento } from './limite'
 
 const HORA_MS = 3_600_000
 const DIA_MS = 24 * HORA_MS
@@ -78,7 +78,9 @@ async function entregar(enviar: Transporte, tipo: 'confirmacao' | 'boas-vindas',
 
 /**
  * enviada      pendente gravado e e-mail de confirmação entregue ao provedor, sem esperar a resposta dele
- * ja-ativo     o endereço já recebe a newsletter: nada muda e nada é enviado
+ * ja-ativo     o endereço já recebe a newsletter: nada muda e nada é enviado, mas o pedido conta nos limites como os outros
+ *
+ * Todo pedido que passa pelos limites da rede e pelo teto da hora conta no teto do dia, inclusive "ja-ativo" e "recente".
  * recente      o endereço já recebeu confirmação há pouco (10 minutos) ou três no dia
  * teto         passou o teto geral da hora
  * dia          passou o teto do dia: nada é gravado nem enviado, e a resposta diz para tentar no dia seguinte
@@ -102,6 +104,17 @@ export interface Nucleo {
   emSegundoPlano?: (envio: Promise<void>) => void
 }
 
+/**
+ * A conta que fecha o formulário: pedidos de inscrição das últimas 24 horas contra o teto do dia. O painel a mostra,
+ * para o fechamento não passar despercebido.
+ */
+export function pedidosDoDia(db: BancoNewsletter, agora: number, tetoDiario?: number): { pedidos: number; teto: number } {
+  return { pedidos: contarEventos(db, 'confirmacoes', DIA_MS, agora), teto: tetoDiario ?? TETO_DIARIO_PADRAO }
+}
+
+/** Balde das confirmações que o provedor recusou: o painel mostra quantas foram no dia. */
+export const BALDE_CONFIRMACAO_FALHOU = 'confirmacao-falhou'
+
 /** `email` já aparado e em minúsculas; `rede` é a rede de quem pede (api/limite.ts), nunca gravada. */
 export async function inscrever(n: Nucleo, email: string, rede: string): Promise<ResultadoDaInscricao> {
   const { db, agora } = n
@@ -113,13 +126,16 @@ export async function inscrever(n: Nucleo, email: string, rede: string): Promise
   registrarEvento(db, baldeRede, agora)
 
   const anterior = db.prepare(`SELECT status FROM inscritos WHERE email = ?`).get(email) as { status: SituacaoInscrito } | undefined
-  if (anterior?.status === 'ativo') return 'ja-ativo'
-  if (contarEventos(db, 'confirmacoes', HORA_MS, agora) >= LIMITES.tetoDeConfirmacoesHora) return 'teto'
-  const baldeEmail = `email:${pseudonimo(n.segredo, chaveDoEndereco(email))}`
-  if (contarEventos(db, baldeEmail, LIMITES.intervaloDaConfirmacaoMs, agora) > 0) return 'recente'
-  if (contarEventos(db, baldeEmail, DIA_MS, agora) >= LIMITES.confirmacoesPorDia) return 'recente'
-  registrarEvento(db, baldeEmail, agora)
+  const ativo = anterior?.status === 'ativo'
+  if (contarEventos(db, 'confirmacoes', HORA_MS, agora) >= LIMITES.tetoDeConfirmacoesHora) return ativo ? 'ja-ativo' : 'teto'
+  // Todo pedido que chega até aqui conta no teto do dia, saia ou não e-mail dele: o de endereço já inscrito, o repetido
+  // há pouco e o que o provedor recusa contam igual. Assim o teto nunca distingue inscrito de não inscrito.
   registrarEvento(db, 'confirmacoes', agora)
+  const baldeEmail = `email:${pseudonimo(n.segredo, chaveDoEndereco(email))}`
+  if (contarEventos(db, baldeEmail, LIMITES.intervaloDaConfirmacaoMs, agora) > 0) return ativo ? 'ja-ativo' : 'recente'
+  if (contarEventos(db, baldeEmail, DIA_MS, agora) >= LIMITES.confirmacoesPorDia) return ativo ? 'ja-ativo' : 'recente'
+  const noEndereco = registrarEvento(db, baldeEmail, agora)
+  if (ativo) return 'ja-ativo'
 
   const token = novoToken()
   const quando = instante(agora)
@@ -131,7 +147,18 @@ export async function inscrever(n: Nucleo, email: string, rede: string): Promise
   // O envio segue depois da resposta. A falha fica só no registro e não desfaz a linha: desfazer mataria o link de um
   // e-mail que o provedor aceitou sem conseguir responder, e a espera mostraria quem já estava inscrito.
   const envio = entregar(n.enviar, 'confirmacao', email, token, emailDeConfirmacao(token)).then((entrega) => {
-    if (!entrega.ok) console.error('[newsletter] o e-mail de confirmação não saiu:', semEndereco(entrega.erro))
+    if (entrega.ok) return
+    console.error('[newsletter] o e-mail de confirmação não saiu:', semEndereco(entrega.erro))
+    // Recusa definitiva: o e-mail não saiu, o pedido não gasta o limite do endereço (a pessoa pode pedir de novo assim
+    // que o envio voltar) e a falha fica contada para o painel. O evento do teto do dia fica, como o de qualquer pedido.
+    // Sem certeza de entrega, o limite do endereço também fica: o e-mail pode ter saído.
+    if (entrega.incerto) return
+    try {
+      desfazerEvento(db, noEndereco)
+      registrarEvento(db, BALDE_CONFIRMACAO_FALHOU, agora)
+    } catch (erro) {
+      console.error('[newsletter] a falha da confirmação não foi contada:', erro instanceof Error ? erro.message : String(erro))
+    }
   })
   n.emSegundoPlano?.(envio)
   return 'enviada'
@@ -194,7 +221,8 @@ export function limpar(db: BancoNewsletter, agora: number): { pendentes: number;
   const pendentes = db.prepare(`DELETE FROM inscritos WHERE status = 'pendente' AND coalesce(confirmacao_enviada_em, criado_em) < ?`)
     .run(instante(agora - LIMITES.guardaDoPendenteMs)).changes
   const eventos = limparEventos(db, agora)
-  if (pendentes > 0) semRastro(db)
+  // Sempre: é aqui que sai do arquivo o endereço de uma exclusão cujo checkpoint encontrou o banco ocupado.
+  semRastro(db)
   return { pendentes, eventos }
 }
 

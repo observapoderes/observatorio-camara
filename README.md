@@ -58,7 +58,7 @@ pnpm --filter web test:e2e                 # sobe uma API fictícia e o site mon
 | `NEWSLETTER_ENVIO`, `ADMIN_EMAIL` | API | edição mensal com envio manual e sem prévia por e-mail; ver `docs/operacao.md` |
 | `NEXT_PUBLIC_API_URL` | site | obrigatória no build |
 | `NEXT_PUBLIC_INDICE_SIGLA`, `NEXT_PUBLIC_INDICE_NOME`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_EMAIL` | site | nome e endereços do projeto |
-| `NEXT_PUBLIC_PRELIMINAR` | site | `1`: mostra o aviso de versão preliminar |
+| `NEXT_PUBLIC_PRELIMINAR` | site | `1` liga o aviso de versão preliminar. O padrão é desligado |
 
 A montagem do texto da edição da newsletter tem variáveis próprias, descritas em `docs/operacao.md`.
 

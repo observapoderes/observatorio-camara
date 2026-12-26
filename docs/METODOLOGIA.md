@@ -1,4 +1,4 @@
-# Metodologia do IDDep, versão 1 (preliminar)
+# Metodologia do IDDep, versão 1
 
 Índice de Desempenho dos Deputados. Texto de 24/12/2026, em revisão até o fim do cálculo completo.
 
@@ -388,13 +388,13 @@ O envio à redação final fica fora por não ter medida possível: nenhuma prop
 
 Sobra um limite: a situação que valia na data oficial e hoje não vale mais não é recuperada. Na 57ª Legislatura, 7 propostas que viraram norma entre 03 e 09/12/2026 já tinham sido remetidas à sanção em novembro. O aviso da remessa vem com tipo de evento genérico, fora da tabela, e elas contam na etapa 2, não na 3. Com a etapa 3, nenhum lugar de pódio mudaria; 49 das 114 linhas de pódio mostrariam nota ou posição geral diferente, com até 0,2 ponto na nota. A edição guarda, para auditoria, as propostas cuja etapa veio da tramitação. O ranking do site não passa por esse caminho.
 
-O prêmio herda os limites do índice (seção 7): mede atividade registrada nos dados abertos, não mérito, e a versão 1 é preliminar. A edição guarda a versão da metodologia com que foi apurada.
+O prêmio herda os limites do índice (seção 7): mede atividade registrada nos dados abertos, não mérito. A edição guarda a versão da metodologia com que foi apurada.
 
 ## 11. Histórico de versões
 
 | Versão | Data | O que mudou |
 |---|---|---|
-| v1 preliminar | 24/12/2026 | Primeira versão, adaptada do IDS v5 do Observatório do Senado |
+| v1 | 24/12/2026 | Primeira versão, adaptada do IDS v5 do Observatório do Senado |
 
 Mudança de fórmula, peso ou fonte cria versão nova. Nota de uma versão não se compara com nota de outra.
 

@@ -23,5 +23,5 @@ export const SITE_SENADO = 'https://observasenado.org'
 /** Caixa única de contato: dúvidas, correções, imprensa e privacidade. */
 export const EMAIL = limpo(process.env.NEXT_PUBLIC_EMAIL, 'contato@observacamara.org')
 
-/** Primeira rodada no ar: aviso visível de que a metodologia está em revisão. `0` desliga. */
-export const PRELIMINAR = process.env.NEXT_PUBLIC_PRELIMINAR !== '0'
+/** Aviso de versão preliminar e de metodologia em revisão. Desligado por padrão; `1` liga. */
+export const PRELIMINAR = process.env.NEXT_PUBLIC_PRELIMINAR === '1'

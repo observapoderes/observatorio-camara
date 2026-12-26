@@ -16,6 +16,8 @@ import { criarApp } from '../src/api/app'
 import { abrirNewsletter, instante, type BancoNewsletter } from '../src/newsletter/banco'
 import { MARCA_CANCELAR, urlCancelamento } from '../src/newsletter/email'
 import type { Mensagem, Transporte } from '../src/newsletter/envio'
+import { BALDE_CONFIRMACAO_FALHOU } from '../src/newsletter/inscricao'
+import { comTravaDeEnvio, edicaoDaVez, reabrir, resolver } from '../src/newsletter/remessa'
 import { abrirRankings } from '../src/rankings/banco'
 import { lerSegredo, newsletterDoAmbiente, painelDoAmbiente } from '../src/runtime/node/newsletter'
 
@@ -32,13 +34,15 @@ type App = ReturnType<typeof criarApp>
 const SEGREDO = 'segredo-de-teste-'.padEnd(40, 'x')
 const CHAVE_DO_BOLETIM = 'pedido-de-teste-0001'
 
-function cenario(o: { senha?: string | null; semBanco?: boolean; semEnvio?: boolean; semPainel?: boolean; enviosPorDia?: number; envio?: 'manual' | 'automatico'; adminEmail?: string } = {}) {
+function cenario(o: { senha?: string | null; semBanco?: boolean; semEnvio?: boolean; semPainel?: boolean; enviosPorDia?: number; envio?: 'manual' | 'automatico'; adminEmail?: string; tetoDiario?: number } = {}) {
   const db = abrirNewsletter(':memory:')
   const enviados: Mensagem[] = []
-  const estado = { agora: INICIO, recusar: new Set<string>() }
+  const estado = { agora: INICIO, recusar: new Set<string>(), incertos: new Set<string>() }
   const enviar: Transporte = async (m) => {
     // O erro repete o destinatário, como um provedor pode fazer.
     if (estado.recusar.has(m.para)) return { ok: false, erro: `422: endereço recusado ${m.para}` }
+    // Erro do servidor: não dá para saber se o e-mail saiu.
+    if (estado.incertos.has(m.para)) return { ok: false, erro: '500: erro do servidor', incerto: true }
     enviados.push(m)
     return { ok: true }
   }
@@ -46,7 +50,7 @@ function cenario(o: { senha?: string | null; semBanco?: boolean; semEnvio?: bool
     rankings: abrirRankings(':memory:'), fontes: () => null, relogio, limitePorMinuto: 10_000,
     admin: o.semPainel ? undefined : {
       db: o.semBanco ? null : db, senha: o.senha === undefined ? SENHA : o.senha, segredo: SEGREDO, rpID: RP, origens: [SITE],
-      enviar: o.semEnvio ? null : enviar, inscricaoLigada: true, enviosPorDia: o.enviosPorDia ?? 30, pausaMs: 0, agora: () => estado.agora, envio: o.envio, adminEmail: o.adminEmail,
+      enviar: o.semEnvio ? null : enviar, inscricaoLigada: true, enviosPorDia: o.enviosPorDia ?? 30, pausaMs: 0, agora: () => estado.agora, envio: o.envio, adminEmail: o.adminEmail, tetoDiario: o.tetoDiario,
     },
   })
   const por = (email: string, status = 'ativo') => Number(db.prepare(
@@ -483,7 +487,7 @@ test('inscritos: resumo, lista com busca, e a exclusão a pedido apaga o registr
   for (const id of [ana, caio]) c.db.prepare(`INSERT INTO entregas (remessa, inscrito_id, situacao, em) VALUES ('boletim:1', ?, 'enviado', ?)`).run(id, instante(INICIO))
 
   assert.deepEqual(await json(n.pedir('GET', '/newsletter/resumo')), {
-    ativos: 1, pendentes: 1, cancelados: 1, edicoes: 0, inscricaoLigada: true, envioPronto: true, enviosPorDia: 30, saldoDoDia: 30, envio: 'manual',
+    ativos: 1, pendentes: 1, cancelados: 1, edicoes: 0, inscricaoLigada: true, envioPronto: true, enviosPorDia: 30, saldoDoDia: 30, envio: 'manual', confirmacoesFalhasHoje: 0, pedidosDeInscricao: 0, tetoDeInscricao: 40,
   })
   type Lista = { total: number; pagina: number; porPagina: number; inscritos: { id: number; email: string; status: string; criadoEm: string }[] }
   const tudo = await json<Lista>(n.pedir('GET', '/newsletter/inscritos'))
@@ -532,7 +536,7 @@ test('edições: lista sem o corpo, prévia com o HTML, veto só em prévia, e e
   for (const corpo of [null, {}, { confirmar: true }, { confirmar: '2026-10' }, { confirmar: ' 2026-11' }]) assert.equal((await enviar('2026-11', corpo)).status, 400)
   assert.deepEqual([c.enviados.length, c.total('entregas'), c.total('limite_eventos')], [0, 0, 0])
 
-  assert.deepEqual(await json(enviar('2026-11')), { ok: true, enviados: 3, falhas: 0, incertos: 0, restantes: 2, saldoDoDia: 0, interrompido: false, status: 'enviando' })
+  assert.deepEqual(await json(enviar('2026-11')), { ok: true, enviados: 3, falhas: 0, incertos: 0, restantes: 2, saldoDoDia: 0, interrompido: false, aConferir: 0, status: 'enviando' })
   assert.deepEqual(c.enviados.map((m) => m.para), ['pessoa1@exemplo.test', 'pessoa2@exemplo.test', 'pessoa3@exemplo.test'])
   for (const m of c.enviados) {
     const url = urlCancelamento(c.tokenDe(m.para))
@@ -555,7 +559,7 @@ test('edições: lista sem o corpo, prévia com o HTML, veto só em prévia, e e
   c.db.prepare(`UPDATE inscritos SET status = 'cancelado' WHERE email = 'pessoa5@exemplo.test'`).run()
   c.estado.agora += DIA + 1
   await n.entrar()
-  assert.deepEqual(await json(enviar('2026-11')), { ok: true, enviados: 1, falhas: 0, incertos: 0, restantes: 0, saldoDoDia: 2, interrompido: false, status: 'enviada' })
+  assert.deepEqual(await json(enviar('2026-11')), { ok: true, enviados: 1, falhas: 0, incertos: 0, restantes: 0, saldoDoDia: 2, interrompido: false, aConferir: 0, semReceber: 0, status: 'enviada' })
   assert.deepEqual(c.enviados.map((m) => m.para).sort(), [1, 2, 3, 4].map((i) => `pessoa${i}@exemplo.test`))
   assert.deepEqual(c.db.prepare(`SELECT status, enviados, falhas, enviada_em FROM edicoes WHERE edicao = '2026-11'`).get(),
     { status: 'enviada', enviados: 4, falhas: 0, enviada_em: instante(c.estado.agora) })
@@ -641,7 +645,7 @@ test('boletim: prévia com o texto escapado, teste para um endereço, envio a to
   c.estado.recusar.add('bia@exemplo.test')
   const r = await n.pedir('POST', '/newsletter/boletins', { ...corpo, confirmar: true, chave: CHAVE_DO_BOLETIM })
   assert.equal(r.status, 201)
-  assert.deepEqual(await r.json(), { ok: true, boletim: 1, enviados: 2, falhas: 1, incertos: 0, restantes: 1, saldoDoDia: 6, interrompido: false, status: 'enviando' })
+  assert.deepEqual(await r.json(), { ok: true, boletim: 1, enviados: 2, falhas: 1, incertos: 0, restantes: 1, saldoDoDia: 6, interrompido: false, aConferir: 0, status: 'enviando' })
   const aosInscritos = c.enviados.slice(1)
   assert.deepEqual(aosInscritos.map((m) => m.para), ['ana@exemplo.test', 'caio@exemplo.test'])
   for (const m of aosInscritos) {
@@ -652,15 +656,15 @@ test('boletim: prévia com o texto escapado, teste para um endereço, envio a to
   }
 
   // A falha é tentada de novo nas execuções seguintes, três vezes ao todo, e quem já recebeu não recebe outra.
-  assert.deepEqual(await json(n.pedir('POST', '/newsletter/boletins/1/enviar', {})), { ok: true, boletim: 1, enviados: 0, falhas: 1, incertos: 0, restantes: 1, saldoDoDia: 5, interrompido: false, status: 'enviando' })
-  assert.deepEqual(await json(n.pedir('POST', '/newsletter/boletins/1/enviar', {})), { ok: true, boletim: 1, enviados: 0, falhas: 1, incertos: 0, restantes: 0, saldoDoDia: 4, interrompido: false, status: 'enviado' })
+  assert.deepEqual(await json(n.pedir('POST', '/newsletter/boletins/1/enviar', {})), { ok: true, boletim: 1, enviados: 0, falhas: 1, incertos: 0, restantes: 1, saldoDoDia: 5, interrompido: false, aConferir: 0, status: 'enviando' })
+  assert.deepEqual(await json(n.pedir('POST', '/newsletter/boletins/1/enviar', {})), { ok: true, boletim: 1, enviados: 0, falhas: 1, incertos: 0, restantes: 0, saldoDoDia: 4, interrompido: false, aConferir: 0, semReceber: 1, status: 'enviado' })
   assert.equal((await n.pedir('POST', '/newsletter/boletins/1/enviar', {})).status, 409)
   assert.equal((await n.pedir('POST', '/newsletter/boletins/9/enviar', {})).status, 404)
   assert.equal(c.enviados.length, 3)
   assert.deepEqual(c.db.prepare(`SELECT situacao, tentativas FROM entregas ORDER BY inscrito_id`).all(),
     [{ situacao: 'enviado', tentativas: 1 }, { situacao: 'falha', tentativas: 3 }, { situacao: 'enviado', tentativas: 1 }])
   assert.deepEqual(await json(n.pedir('GET', '/newsletter/boletins')), {
-    boletins: [{ id: 1, assunto: 'Aviso de teste', status: 'enviado', enviados: 2, falhas: 1, criadoEm: instante(INICIO), enviadoEm: instante(INICIO), restantes: 0 }],
+    boletins: [{ id: 1, assunto: 'Aviso de teste', status: 'enviado', enviados: 2, falhas: 1, criadoEm: instante(INICIO), enviadoEm: instante(INICIO), restantes: 0, incertas: 0, semCerteza: [] }],
   })
 })
 
@@ -726,13 +730,183 @@ test('boletim repetido: o mesmo pedido, com a mesma chave, não cria nem envia o
   assert.equal((await n.pedir('POST', '/newsletter/boletins', corpo)).status, 201)
   const repetido = await n.pedir('POST', '/newsletter/boletins', corpo)
   assert.equal(repetido.status, 200)
-  assert.deepEqual(await repetido.json(), { ok: true, boletim: 1, repetido: true, enviados: 0, falhas: 0, incertos: 0, restantes: 0, saldoDoDia: 28, interrompido: false, status: 'enviado' })
+  assert.deepEqual(await repetido.json(), { ok: true, boletim: 1, repetido: true, enviados: 0, falhas: 0, incertos: 0, restantes: 0, saldoDoDia: 28, interrompido: false, aConferir: 0, semReceber: 0, status: 'enviado' })
   assert.deepEqual([c.enviados.length, c.total('boletins'), c.total('entregas')], [2, 1, 2])
   // Dois cliques: os pedidos chegam juntos, e só um corre.
   const outro = { ...corpo, chave: 'chave-do-pedido-0002' }
   const juntos = await Promise.all([n.pedir('POST', '/newsletter/boletins', outro), n.pedir('POST', '/newsletter/boletins', outro)])
   assert.deepEqual(juntos.map((r) => r.status).sort(), [201, 409])
   assert.deepEqual([c.enviados.length, c.total('boletins')], [4, 2])
+})
+
+test('entrega sem certeza não fecha a edição: um recebido e um erro do servidor por clique deixam o painel pedindo conferência', async () => {
+  const c = cenario()
+  const [, bia, caio, duda] = ['ana', 'bia', 'caio', 'duda'].map((nome) => c.por(`${nome}@exemplo.test`)) as [number, number, number, number]
+  porEdicao(c.db, '2026-11')
+  c.estado.incertos = new Set(['bia@exemplo.test', 'caio@exemplo.test', 'duda@exemplo.test'])
+  const n = new Navegador(c.app)
+  await n.entrar()
+  const enviar = () => json<Record<string, unknown>>(n.pedir('POST', '/newsletter/edicoes/2026-11/enviar', { confirmar: '2026-11' }))
+  const edicao = () => c.db.prepare(`SELECT status, enviados, falhas, enviada_em FROM edicoes WHERE edicao = '2026-11'`).get()
+  // Cada clique para no primeiro erro do servidor: tantos cliques quantos inscritos restam.
+  assert.deepEqual(await enviar(), { ok: true, enviados: 1, falhas: 0, incertos: 1, restantes: 2, saldoDoDia: 28, interrompido: true, aConferir: 1, status: 'enviando' })
+  assert.deepEqual(await enviar(), { ok: true, enviados: 0, falhas: 0, incertos: 1, restantes: 1, saldoDoDia: 27, interrompido: true, aConferir: 2, status: 'enviando' })
+  assert.deepEqual(await enviar(), { ok: true, enviados: 0, falhas: 0, incertos: 1, restantes: 0, saldoDoDia: 26, interrompido: true, aConferir: 3, status: 'enviando' })
+  assert.deepEqual(edicao(), { status: 'enviando', enviados: 1, falhas: 3, enviada_em: null }, 'um de quatro recebeu: a edição não é dada como enviada')
+  // Com o provedor de volta, outro clique não manda nada: quem ficou sem certeza espera a conferência.
+  c.estado.incertos.clear()
+  assert.deepEqual(await enviar(), { ok: true, enviados: 0, falhas: 0, incertos: 0, restantes: 0, saldoDoDia: 26, interrompido: false, aConferir: 3, status: 'enviando' })
+  assert.equal(c.enviados.filter((m) => m.tipo === 'edicao').length, 1)
+
+  // A lista e a prévia dizem quantos e quem conferir.
+  const lista = await json<{ edicoes: Record<string, unknown>[] }>(n.pedir('GET', '/newsletter/edicoes'))
+  assert.deepEqual([lista.edicoes[0]!.status, lista.edicoes[0]!.restantes, lista.edicoes[0]!.incertas], ['enviando', 0, 3])
+  const detalhe = await json<Record<string, unknown>>(n.pedir('GET', '/newsletter/edicoes/2026-11'))
+  assert.equal(detalhe.incertas, 3)
+  assert.deepEqual(detalhe.semCerteza, [{ inscrito: bia, email: 'bia@exemplo.test' }, { inscrito: caio, email: 'caio@exemplo.test' }, { inscrito: duda, email: 'duda@exemplo.test' }])
+
+  // O operador confere no provedor e registra: duas chegaram, uma não. A que não chegou volta à fila, e o lote fecha a edição.
+  assert.equal(resolver(c.db, 'edicao:2026-11', bia, 'enviado', c.estado.agora).tipo, 'resolvida')
+  assert.deepEqual(resolver(c.db, 'edicao:2026-11', caio, 'falha', c.estado.agora), { tipo: 'resolvida', estado: { status: 'enviando', enviados: 2, falhas: 1, incertos: 1, restantes: 1 } })
+  assert.deepEqual(resolver(c.db, 'edicao:2026-11', duda, 'enviado', c.estado.agora), { tipo: 'resolvida', estado: { status: 'enviando', enviados: 3, falhas: 1, incertos: 0, restantes: 1 } })
+  assert.deepEqual(await enviar(), { ok: true, enviados: 1, falhas: 0, incertos: 0, restantes: 0, saldoDoDia: 25, interrompido: false, aConferir: 0, semReceber: 0, status: 'enviada' })
+  assert.deepEqual(edicao(), { status: 'enviada', enviados: 4, falhas: 0, enviada_em: instante(c.estado.agora) })
+  assert.deepEqual(c.enviados.filter((m) => m.tipo === 'edicao').map((m) => m.para), ['ana@exemplo.test', 'caio@exemplo.test'])
+
+  // Boletim: a mesma regra, e reabrir o que ficou sem certeza devolve a pessoa à fila.
+  c.estado.incertos = new Set(['duda@exemplo.test'])
+  const boletim = await json<Record<string, unknown>>(n.pedir('POST', '/newsletter/boletins', { assunto: 'Aviso de teste', texto: 'Texto.', confirmar: true, chave: 'chave-do-pedido-0004' }))
+  assert.deepEqual([boletim.enviados, boletim.incertos, boletim.restantes, boletim.aConferir, boletim.status], [3, 1, 0, 1, 'enviando'])
+  const boletins = await json<{ boletins: Record<string, unknown>[] }>(n.pedir('GET', '/newsletter/boletins'))
+  assert.deepEqual([boletins.boletins[0]!.status, boletins.boletins[0]!.restantes, boletins.boletins[0]!.incertas], ['enviando', 0, 1])
+  assert.deepEqual(boletins.boletins[0]!.semCerteza, [{ inscrito: duda, email: 'duda@exemplo.test' }])
+  assert.deepEqual(reabrir(c.db, 'boletim:1', { agora: c.estado.agora, soFalhas: true }), { tipo: 'nada' })
+  assert.deepEqual(reabrir(c.db, 'boletim:1', { agora: c.estado.agora }), { tipo: 'reaberta', entregas: 1, status: 'enviando', estavaFechada: false, restantes: 1, deFora: 0 })
+  c.estado.incertos.clear()
+  const fim = await json<Record<string, unknown>>(n.pedir('POST', '/newsletter/boletins/1/enviar', {}))
+  assert.deepEqual([fim.enviados, fim.restantes, fim.aConferir, fim.status], [1, 0, 0, 'enviado'])
+  assert.deepEqual(c.db.prepare(`SELECT status, enviados, falhas, enviado_em FROM boletins WHERE id = 1`).get(), { status: 'enviado', enviados: 4, falhas: 0, enviado_em: instante(c.estado.agora) })
+})
+
+test('remessa fechada pela versão anterior com entrega sem certeza aparece no painel, na edição e no boletim', async () => {
+  const c = cenario()
+  const [ana, bia] = [c.por('ana@exemplo.test'), c.por('bia@exemplo.test')] as [number, number]
+  // Como a versão anterior deixava: edição e boletim dados como enviados, com uma entrega sem certeza cada.
+  c.db.prepare(`INSERT INTO edicoes (edicao, assunto, html, markdown, status, enviados, falhas, gerada_em, enviada_em) VALUES ('2026-10', 'Edição 2026-10', '<p></p>', '', 'enviada', 1, 1, ?, ?)`).run(instante(INICIO), instante(INICIO))
+  c.db.prepare(`INSERT INTO boletins (id, assunto, texto, status, enviados, falhas, criado_em, enviado_em) VALUES (1, 'Aviso antigo', 'Texto.', 'enviado', 1, 1, ?, ?)`).run(instante(INICIO), instante(INICIO))
+  const entrega = c.db.prepare(`INSERT INTO entregas (remessa, inscrito_id, situacao, tentativas, em) VALUES (?, ?, ?, 1, ?)`)
+  for (const remessa of ['edicao:2026-10', 'boletim:1']) {
+    entrega.run(remessa, ana, 'enviado', instante(INICIO))
+    entrega.run(remessa, bia, 'incerta', instante(INICIO))
+  }
+  const n = new Navegador(c.app)
+  await n.entrar()
+  const edicoes = await json<{ edicoes: Record<string, unknown>[] }>(n.pedir('GET', '/newsletter/edicoes'))
+  assert.deepEqual([edicoes.edicoes[0]!.status, edicoes.edicoes[0]!.incertas, edicoes.edicoes[0]!.restantes], ['enviada', 1, undefined])
+  const detalhe = await json<Record<string, unknown>>(n.pedir('GET', '/newsletter/edicoes/2026-10'))
+  assert.deepEqual([detalhe.incertas, detalhe.semCerteza, detalhe.agendavel], [1, [{ inscrito: bia, email: 'bia@exemplo.test' }], false])
+  const boletins = await json<{ boletins: Record<string, unknown>[] }>(n.pedir('GET', '/newsletter/boletins'))
+  assert.deepEqual([boletins.boletins[0]!.status, boletins.boletins[0]!.restantes, boletins.boletins[0]!.incertas], ['enviado', 0, 1])
+  assert.deepEqual(boletins.boletins[0]!.semCerteza, [{ inscrito: bia, email: 'bia@exemplo.test' }])
+  // Registrado o que foi conferido, a remessa segue fechada e o aviso some.
+  assert.equal(resolver(c.db, 'boletim:1', bia, 'enviado', c.estado.agora).tipo, 'resolvida')
+  const depois = await json<{ boletins: Record<string, unknown>[] }>(n.pedir('GET', '/newsletter/boletins'))
+  assert.deepEqual([depois.boletins[0]!.status, depois.boletins[0]!.incertas, depois.boletins[0]!.semCerteza], ['enviado', 0, []])
+})
+
+test('aprovar: só a edição do mês anterior, que é a que o envio das 14h manda; a mais antiga é recusada com o motivo', async () => {
+  const c = cenario()
+  c.por('ana@exemplo.test')
+  porEdicao(c.db, '2026-10')
+  porEdicao(c.db, '2026-11')
+  const n = new Navegador(c.app)
+  await n.entrar()
+  const aprovar = (edicao: string) => n.pedir('POST', `/newsletter/edicoes/${edicao}/aprovar`, { confirmar: edicao })
+  // INICIO é 21 de dezembro de 2026: a edição da vez é a de novembro.
+  const antiga = await aprovar('2026-10')
+  assert.equal(antiga.status, 409)
+  assert.deepEqual(await antiga.json(), { erro: 'Só a edição do mês anterior (2026-11) sai no envio das 14h, e a 2026-10 não é ela. Para mandá-la, use "Enviar agora".' })
+  assert.equal((c.db.prepare(`SELECT aprovada_em FROM edicoes WHERE edicao = '2026-10'`).get() as { aprovada_em: string | null }).aprovada_em, null)
+  assert.equal((await aprovar('2026-11')).status, 200)
+  const lista = await json<{ edicoes: { edicao: string; agendavel: boolean }[] }>(n.pedir('GET', '/newsletter/edicoes'))
+  assert.deepEqual(lista.edicoes.map((e) => [e.edicao, e.agendavel]), [['2026-11', true], ['2026-10', false]])
+  // O mês vira à meia-noite de Brasília, e janeiro olha para dezembro do ano anterior.
+  assert.equal(edicaoDaVez(Date.parse('2027-01-01T02:59:59Z')), '2026-11')
+  assert.equal(edicaoDaVez(Date.parse('2027-01-01T03:00:00Z')), '2026-12')
+  assert.equal(edicaoDaVez(Date.parse('2027-02-10T12:00:00Z')), '2027-01')
+})
+
+test('chave de boletim já usada com outro assunto ou outro texto: 409, e nada é criado nem enviado', async () => {
+  const c = cenario()
+  c.por('ana@exemplo.test')
+  const n = new Navegador(c.app)
+  await n.entrar()
+  const corpo = { assunto: 'Aviso de teste', texto: 'Texto.', confirmar: true, chave: 'chave-do-pedido-0006' }
+  assert.equal((await n.pedir('POST', '/newsletter/boletins', corpo)).status, 201)
+  for (const outro of [{ ...corpo, texto: 'Outro texto.' }, { ...corpo, assunto: 'Outro aviso' }]) {
+    const r = await n.pedir('POST', '/newsletter/boletins', outro)
+    assert.equal(r.status, 409)
+    const dito = (await r.json()) as { erro: string; motivo: string }
+    assert.equal(dito.motivo, 'chave-usada')
+    assert.match(dito.erro, /já foi usada por um boletim com outro assunto ou outro texto, e nada foi enviado/)
+  }
+  // O mesmo texto com espaço a mais no fim é o mesmo pedido.
+  const igual = await n.pedir('POST', '/newsletter/boletins', { ...corpo, texto: 'Texto.  \n' })
+  assert.equal(igual.status, 200)
+  assert.equal(((await igual.json()) as { repetido: boolean }).repetido, true)
+  assert.equal(c.total('boletins'), 1)
+  assert.equal(c.enviados.length, 1)
+  assert.deepEqual(c.db.prepare(`SELECT assunto, texto FROM boletins`).get(), { assunto: 'Aviso de teste', texto: 'Texto.' })
+})
+
+test('resumo do painel: conta as confirmações que o provedor recusou hoje, no dia de Brasília', async () => {
+  const c = cenario()
+  const n = new Navegador(c.app)
+  await n.entrar()
+  const falhas = async () => (await json<{ confirmacoesFalhasHoje: number }>(n.pedir('GET', '/newsletter/resumo'))).confirmacoesFalhasHoje
+  assert.equal(await falhas(), 0)
+  const por = c.db.prepare('INSERT INTO limite_eventos (balde, em) VALUES (?, ?)')
+  // INICIO são 9h de Brasília: duas de hoje, uma de ontem à noite, e um evento de outro balde.
+  for (const em of [INICIO - 60_000, INICIO - 8 * 3_600_000, INICIO - 10 * 3_600_000]) por.run(BALDE_CONFIRMACAO_FALHOU, em)
+  por.run('confirmacoes', INICIO)
+  assert.equal(await falhas(), 2)
+
+  // Pedidos de inscrição contra o teto do dia, na janela de 24 horas que fecha o formulário.
+  const teto = cenario({ tetoDiario: 3 })
+  const m = new Navegador(teto.app)
+  await m.entrar()
+  const pedidos = async () => { const r = await json<{ pedidosDeInscricao: number; tetoDeInscricao: number }>(m.pedir('GET', '/newsletter/resumo')); return [r.pedidosDeInscricao, r.tetoDeInscricao] }
+  assert.deepEqual(await pedidos(), [0, 3])
+  const evento = teto.db.prepare('INSERT INTO limite_eventos (balde, em) VALUES (?, ?)')
+  // Dois de hoje, um de 23 horas atrás (ainda conta) e um de 25 horas atrás (não conta mais).
+  for (const em of [INICIO, INICIO - 60_000, INICIO - 23 * 3_600_000, INICIO - 25 * 3_600_000]) evento.run('confirmacoes', em)
+  assert.deepEqual(await pedidos(), [3, 3])
+})
+
+test('um envio por vez entre o painel e o comando agendado: com a trava do banco tomada, o painel responde 409 e nada sai', async () => {
+  const c = cenario()
+  c.por('ana@exemplo.test')
+  porEdicao(c.db, '2026-11')
+  const n = new Navegador(c.app)
+  await n.entrar()
+  // O comando agendado está no meio de um lote: a trava é dele.
+  let soltar!: () => void
+  const agendado = comTravaDeEnvio(c.db, () => new Promise<void>((ok) => { soltar = ok }))
+  for (const [caminho, corpo] of [
+    ['/edicoes/2026-11/enviar', { confirmar: '2026-11' }],
+    ['/boletins', { assunto: 'Aviso de teste', texto: 'Texto.', confirmar: true, chave: 'chave-do-pedido-0005' }],
+  ] as const) {
+    const r = await n.pedir('POST', `/newsletter${caminho}`, corpo)
+    assert.equal(r.status, 409)
+    assert.deepEqual(await r.json(), { erro: 'Já há um envio em andamento. Espere ele terminar.' })
+  }
+  assert.equal(c.enviados.length, 0)
+  assert.equal(c.total('boletins'), 0)
+  assert.equal((c.db.prepare(`SELECT status FROM edicoes WHERE edicao = '2026-11'`).get() as { status: string }).status, 'previa')
+  soltar()
+  await agendado
+  const depois = await json<{ enviados: number; status: string }>(n.pedir('POST', '/newsletter/edicoes/2026-11/enviar', { confirmar: '2026-11' }))
+  assert.deepEqual([depois.enviados, depois.status], [1, 'enviada'])
 })
 
 test('edição e boletim não viram enviados sem ninguém ter recebido', async () => {
@@ -747,12 +921,12 @@ test('edição e boletim não viram enviados sem ninguém ter recebido', async (
   const edicao = { confirmar: '2026-11' }
   await lote('/edicoes/2026-11/enviar', edicao)
   await lote('/edicoes/2026-11/enviar', edicao)
-  assert.deepEqual(await lote('/edicoes/2026-11/enviar', edicao), { ok: true, enviados: 0, falhas: 2, incertos: 0, restantes: 0, saldoDoDia: 24, interrompido: false, status: 'enviando' })
+  assert.deepEqual(await lote('/edicoes/2026-11/enviar', edicao), { ok: true, enviados: 0, falhas: 2, incertos: 0, restantes: 0, saldoDoDia: 24, interrompido: false, aConferir: 0, status: 'enviando' })
   assert.deepEqual(c.db.prepare(`SELECT status, enviados, falhas, enviada_em FROM edicoes WHERE edicao = '2026-11'`).get(), { status: 'enviando', enviados: 0, falhas: 2, enviada_em: null })
 
   await lote('/boletins', { assunto: 'Aviso de teste', texto: 'Texto.', confirmar: true, chave: 'chave-do-pedido-0003' })
   await lote('/boletins/1/enviar', {})
-  assert.deepEqual(await lote('/boletins/1/enviar', {}), { ok: true, boletim: 1, enviados: 0, falhas: 2, incertos: 0, restantes: 0, saldoDoDia: 18, interrompido: false, status: 'enviando' })
+  assert.deepEqual(await lote('/boletins/1/enviar', {}), { ok: true, boletim: 1, enviados: 0, falhas: 2, incertos: 0, restantes: 0, saldoDoDia: 18, interrompido: false, aConferir: 0, status: 'enviando' })
   assert.deepEqual(c.db.prepare(`SELECT status, enviados, falhas, enviado_em FROM boletins WHERE id = 1`).get(), { status: 'enviando', enviados: 0, falhas: 2, enviado_em: null })
   assert.equal(c.enviados.length, 0)
 })

@@ -2,7 +2,7 @@
  * Rotas da newsletter, montadas em /api/newsletter.
  *
  *   POST /inscricao             pedido de inscrição (JSON com `email`); grava pendente e manda a confirmação
- *                               o 503 traz `motivo`: "fechada" (inscrição desligada), "limite-do-dia" ou "envio"
+ *                               o 503 traz `motivo`: "fechada" (inscrição desligada) ou "limite-do-dia"
  *   GET  /confirmar?token=      página com o botão de confirmar
  *   POST /confirmar             ativa a inscrição
  *   GET  /cancelar?token=       página com o botão de cancelar

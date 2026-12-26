@@ -13,7 +13,7 @@ export function Ressalva({ dadosAte, className = '' }: { dadosAte?: string | nul
   )
 }
 
-/** Aviso de versão preliminar; some quando `PRELIMINAR` é desligado. */
+/** Aviso de versão preliminar; só aparece com `PRELIMINAR` ligado, e o padrão é desligado. */
 export function AvisoPreliminar({ className = 'mt-6 max-w-texto' }: { className?: string }) {
   if (!PRELIMINAR) return null
   return (

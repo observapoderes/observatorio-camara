@@ -3,17 +3,19 @@
  *
  *   pnpm --filter api newsletter estado    situação da inscrição e contagens, sem listar endereços
  *   pnpm --filter api newsletter limpar    apaga pendentes sem confirmação há mais de 30 dias e eventos de limite com mais de 24 horas
- *   pnpm --filter api newsletter reabrir edicao:AAAA-MM | boletim:<número>
- *                                          zera as falhas e os envios sem certeza da remessa, para o lote seguinte tentar de novo
+ *   pnpm --filter api newsletter reabrir edicao:AAAA-MM | boletim:<número> [--so-falhas]
+ *                                          devolve à fila as falhas e, sem --so-falhas, os envios sem certeza da remessa
+ *   pnpm --filter api newsletter resolver edicao:AAAA-MM | boletim:<número> <número do inscrito> enviado|falha
+ *                                          registra o que foi conferido no provedor sobre um envio sem certeza
  *
  * Variáveis:
  *   NEWSLETTER_LIGADA            "1" abre a inscrição; sem ela, a inscrição responde 503 e nada é gravado
  *   NEWSLETTER_BANCO             caminho do banco; padrão: newsletter.db ao lado do banco de rankings
- *   NEWSLETTER_TETO_DIARIO       confirmações por dia, de todos somados; padrão 40
+ *   NEWSLETTER_TETO_DIARIO       pedidos de inscrição por dia, de todos somados; padrão 40, e acima de 60 não tem efeito
  *   NEWSLETTER_REDE_DIARIO       inscrições por dia a partir da mesma rede; padrão 8
  *   NEWSLETTER_SEGREDO_ARQUIVO   arquivo de permissão 600 com o segredo (32 caracteres ou mais) dos pseudônimos e do veto
  *   RESEND_CHAVE_ARQUIVO         arquivo de permissão 600 com a chave do provedor de e-mail, o mesmo do prêmio
- *   NEWSLETTER_ENVIOS_POR_DIA    e-mails de edição e de boletim que podem sair em 24 horas; padrão 30
+ *   NEWSLETTER_ENVIOS_POR_DIA    e-mails de edição e de boletim que podem sair por dia, no horário de Brasília; padrão 30
  *   ADMIN_SEGREDO_ARQUIVO        arquivo de permissão 600 com a senha do painel (32 caracteres ou mais); sem ele, o painel responde 503
  *   PASSKEY_ORIGENS              origens exatas do painel, separadas por vírgula; padrão: SITE_URL
  *   PASSKEY_RP_ID                domínio das passkeys; padrão: o domínio da primeira origem
@@ -30,7 +32,7 @@ import { abrirNewsletter, type BancoNewsletter } from '../../newsletter/banco'
 import { transporteDoProvedor, type Transporte } from '../../newsletter/envio'
 import { contagens, emailValido, limpar, REDE_DIARIO_PADRAO, TETO_DIARIO_PADRAO } from '../../newsletter/inscricao'
 import type { ModoDeEnvio } from '../../newsletter/painel'
-import { ENVIOS_POR_DIA_PADRAO, reabrir } from '../../newsletter/remessa'
+import { ENVIOS_POR_DIA_PADRAO, reabrir, resolver } from '../../newsletter/remessa'
 import type { ContextoNewsletter } from '../../newsletter/rotas'
 import { ambiente, caminhoRankings, chamadoDireto, executar } from './ambiente'
 import { provedorDoAmbiente } from './premio-envio'
@@ -136,7 +138,7 @@ export function painelDoAmbiente(n: ContextoNewsletter, env: Ambiente = process.
   const { rpID, origens } = configPasskey(env)
   const { senha, situacao } = senhaDoPainel(env)
   return {
-    contexto: { db: n.db, senha, segredo: n.segredo, rpID, origens, enviar: n.enviar, inscricaoLigada: n.ligada, enviosPorDia: enviosPorDia(env), envio: modoDeEnvio(env), adminEmail: adminEmail(env) },
+    contexto: { db: n.db, senha, segredo: n.segredo, rpID, origens, enviar: n.enviar, inscricaoLigada: n.ligada, tetoDiario: tetoDiario(env), enviosPorDia: enviosPorDia(env), envio: modoDeEnvio(env), adminEmail: adminEmail(env) },
     situacao: senha && !n.db ? 'painel responde 503: o banco da newsletter não abriu' : senha ? `${situacao} para ${origens.join(', ')}` : situacao,
   }
 }
@@ -144,14 +146,38 @@ export function painelDoAmbiente(n: ContextoNewsletter, env: Ambiente = process.
 const REMESSA = /^(?:edicao:\d{4}-(?:0[1-9]|1[0-2])|boletim:[1-9]\d{0,9})$/
 
 /** Roda um comando e devolve as linhas a mostrar. Só números: nenhum endereço de e-mail sai daqui. */
-export function comando(acao: string | undefined, raiz: string, env: Ambiente = process.env, agora = Date.now(), alvo?: string): string[] {
+export function comando(acao: string | undefined, raiz: string, env: Ambiente = process.env, agora = Date.now(), ...args: (string | undefined)[]): string[] {
   const arquivo = caminhoNewsletter(raiz, env)
-  if (acao === 'reabrir') {
-    if (!alvo || !REMESSA.test(alvo)) throw new Error('uso: newsletter reabrir edicao:AAAA-MM | boletim:<número>')
-    if (!existsSync(arquivo)) return ['banco ainda não existe: nada a reabrir']
+  if (acao === 'reabrir' || acao === 'resolver') {
+    const [alvo, ...resto] = args.filter((x): x is string => typeof x === 'string')
+    const uso = acao === 'reabrir'
+      ? 'uso: newsletter reabrir edicao:AAAA-MM | boletim:<número> [--so-falhas]'
+      : 'uso: newsletter resolver edicao:AAAA-MM | boletim:<número> <número do inscrito> enviado|falha'
+    if (!alvo || !REMESSA.test(alvo)) throw new Error(uso)
+    const soFalhas = acao === 'reabrir' && resto[0] === '--so-falhas'
+    const [inscrito, resultado] = resto
+    if (acao === 'reabrir' ? resto.length > (soFalhas ? 1 : 0) : resto.length !== 2 || !/^[1-9]\d{0,11}$/.test(inscrito ?? '') || (resultado !== 'enviado' && resultado !== 'falha')) throw new Error(uso)
+    if (!existsSync(arquivo)) return [`banco ainda não existe: nada a ${acao}`]
     const db = abrirNewsletter(arquivo)
     try {
-      return [`${alvo}: entregas reabertas: ${reabrir(db, alvo)} (falhas e envios sem certeza); o próximo lote tenta de novo`]
+      if (acao === 'reabrir') {
+        const r = reabrir(db, alvo, { agora, soFalhas })
+        if (r.tipo === 'recusada') throw new Error(`${alvo} ${r.motivo}; nada mudou`)
+        if (r.tipo === 'nada') return [`${alvo}: nenhuma entrega a reabrir${soFalhas ? ' entre as falhas' : ''}; nada mudou`]
+        const fila = r.status === 'enviando'
+          ? `a remessa ${r.estavaFechada ? 'voltou a envio' : 'segue em envio'}, com ${r.restantes} na fila do próximo lote`
+          : 'não há inscrito ativo a quem reenviar, e a remessa segue fechada'
+        // Quem chegou depois do primeiro envio não recebe a remessa antiga: a saída diz quantos são.
+        const fora = r.deFora === 0 ? '' : `; ${r.deFora === 1 ? '1 inscrito que confirmou' : `${r.deFora} inscritos que confirmaram`} a inscrição depois do primeiro envio ${r.deFora === 1 ? 'fica' : 'ficam'} de fora`
+        return [`${alvo}: entregas reabertas: ${r.entregas} (${soFalhas ? 'só as falhas' : 'falhas e envios sem certeza'}); ${fila}${fora}`]
+      }
+      const r = resolver(db, alvo, Number(inscrito), resultado as 'enviado' | 'falha', agora)
+      if (r.tipo === 'recusada') throw new Error(`${alvo}, inscrito ${inscrito}: ${r.motivo}; nada mudou`)
+      const e = r.estado
+      const depois = !e ? 'a remessa não está em envio'
+        : e.status === 'enviando' ? `a remessa segue em envio: ${e.incertos} sem certeza e ${e.restantes} na fila`
+          : `a remessa está fechada${resultado === 'falha' ? '; para tentar de novo, use reabrir --so-falhas' : ''}`
+      return [`${alvo}: inscrito ${inscrito} registrado como ${resultado}; ${depois}`]
     } finally {
       db.close()
     }
@@ -185,12 +211,12 @@ export function comando(acao: string | undefined, raiz: string, env: Ambiente = 
       db.close()
     }
   }
-  throw new Error('uso: newsletter estado | limpar | reabrir <remessa>')
+  throw new Error('uso: newsletter estado | limpar | reabrir <remessa> [--so-falhas] | resolver <remessa> <inscrito> enviado|falha')
 }
 
 if (chamadoDireto(import.meta.url)) {
   executar('newsletter', () => {
     const { raiz } = ambiente()
-    for (const linha of comando(process.argv[2], raiz, process.env, Date.now(), process.argv[3])) console.log(`[newsletter] ${linha}`)
+    for (const linha of comando(process.argv[2], raiz, process.env, Date.now(), ...process.argv.slice(3))) console.log(`[newsletter] ${linha}`)
   })
 }

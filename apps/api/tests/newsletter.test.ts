@@ -8,10 +8,10 @@ import { criarApp } from '../src/api/app'
 import { redeDoIp } from '../src/api/limite'
 import { CONFIG } from '../src/config'
 import { assinarVeto, pseudonimo, verificarVeto } from '../src/newsletter/assinatura'
-import { abrirNewsletter, instante } from '../src/newsletter/banco'
+import { abrirNewsletter, instante, semRastro } from '../src/newsletter/banco'
 import { cabecalhosCancelamento, emailDaEdicao, emailDeAviso, emailDeBoasVindas, emailDeConfirmacao, emailDoBoletim, ligacao, MARCA_CANCELAR, moldeEmail, remetente, urlVeto } from '../src/newsletter/email'
 import { corpoDoEnvio, type Mensagem, type Transporte } from '../src/newsletter/envio'
-import { chaveDoEndereco, contagens, emailValido, excluirInscrito, inscritosAtivos, limpar } from '../src/newsletter/inscricao'
+import { BALDE_CONFIRMACAO_FALHOU, chaveDoEndereco, contagens, emailValido, excluirInscrito, inscritosAtivos, limpar } from '../src/newsletter/inscricao'
 import { paginaAcao, paginaMensagem } from '../src/newsletter/paginas'
 import { abrirRankings } from '../src/rankings/banco'
 import { comando, lerSegredo, newsletterDoAmbiente, redeDiario, tetoDiario } from '../src/runtime/node/newsletter'
@@ -29,13 +29,15 @@ const relogio = { ENVIRONMENT: 'development', RELOGIO_SIMULADO: '2026-12-21T09:0
 function cenario(o: { ligada?: boolean; segredo?: string | null; semEnvio?: boolean; semBanco?: boolean; tetoDiario?: number; redeDiario?: number } = {}) {
   const banco = o.semBanco ? null : abrirNewsletter(':memory:')
   const enviados: Mensagem[] = []
-  const estado = { agora: INICIO, provedorFora: false, espera: null as Promise<void> | null }
+  const estado = { agora: INICIO, provedorFora: false, semResposta: false, espera: null as Promise<void> | null }
   /** O envio da confirmação termina depois da resposta: os testes esperam por ele com `emSegundoPlano()`. */
   const segundoPlano: Promise<void>[] = []
   const enviar: Transporte = async (m) => {
     if (estado.espera) await estado.espera
     // O erro repete o destinatário, como um provedor pode fazer: o registro não pode guardá-lo.
     if (estado.provedorFora) return { ok: false, erro: `422: endereço recusado ${m.para}` }
+    // Erro do servidor: não dá para saber se o e-mail saiu.
+    if (estado.semResposta) return { ok: false, erro: '500: erro do servidor', incerto: true }
     enviados.push(m)
     return { ok: true }
   }
@@ -260,6 +262,86 @@ test('teto do dia: depois de 40 confirmações em 24 horas, a resposta diz para 
   assert.equal(curto.enviados.length, 2)
 })
 
+test('o teto do dia conta todo pedido igual, com o provedor aceitando ou recusando: a sonda não distingue inscrito de não inscrito', { timeout: 20_000 }, async () => {
+  const sondar = async (sonda: string, provedorFora: boolean) => {
+    const c = cenario()
+    c.estado.provedorFora = provedorFora
+    c.por('ativa@exemplo.test', 'ativo', A)
+    const por = c.db.prepare('INSERT INTO limite_eventos (balde, em) VALUES (?, ?)')
+    for (let i = 0; i < 36; i++) por.run('confirmacoes', INICIO - 2 * HORA)
+    // A sonda, a sonda repetida e três endereços de quem sonda, até o teto de 40. Cada pedido espera o provedor responder ao anterior.
+    const codigos: number[] = []
+    for (const [i, email] of [sonda, sonda, 'meu1@exemplo.test', 'meu2@exemplo.test', 'meu3@exemplo.test'].entries()) {
+      codigos.push((await c.inscrever(email, `203.0.113.${60 + i}`)).status)
+      await c.emSegundoPlano()
+    }
+    const noTeto = (c.db.prepare(`SELECT count(*) AS n FROM limite_eventos WHERE balde = 'confirmacoes'`).get() as { n: number }).n
+    return { codigos, noTeto, recebidos: c.enviados.map((m) => m.para), ativa: c.linha('ativa@exemplo.test')!.status }
+  }
+  const original = console.error
+  console.error = () => {}
+  try {
+    for (const provedorFora of [false, true]) {
+      const inscrita = await sondar('ativa@exemplo.test', provedorFora)
+      const nova = await sondar('nova@exemplo.test', provedorFora)
+      const quando = provedorFora ? 'com o provedor recusando' : 'com o provedor aceitando'
+      assert.deepEqual(nova.codigos, [200, 200, 200, 200, 503], quando)
+      assert.deepEqual(inscrita.codigos, nova.codigos, `o pedido que estoura o teto é o mesmo nos dois casos, ${quando}`)
+      assert.deepEqual([nova.noTeto, inscrita.noTeto], [40, 40], quando)
+      // Só o que sai muda: quem já está inscrito não recebe nada, a sonda repetida não manda segundo e-mail, e a inscrição fica como está.
+      assert.deepEqual(nova.recebidos, provedorFora ? [] : ['nova@exemplo.test', 'meu1@exemplo.test', 'meu2@exemplo.test'])
+      assert.deepEqual(inscrita.recebidos, provedorFora ? [] : ['meu1@exemplo.test', 'meu2@exemplo.test'])
+      assert.equal(inscrita.ativa, 'ativo')
+    }
+  } finally {
+    console.error = original
+  }
+})
+
+test('confirmação recusada pelo provedor: o pedido conta no teto do dia, o limite do endereço volta, e a falha fica contada', { timeout: 10_000 }, async () => {
+  const c = cenario()
+  const contar = (onde: string) => (c.db.prepare(`SELECT count(*) AS n FROM limite_eventos WHERE ${onde}`).get() as { n: number }).n
+  // Teto do dia, limite do endereço, confirmações recusadas e rede.
+  const limites = () => [contar(`balde = 'confirmacoes'`), contar(`balde LIKE 'email:%'`), contar(`balde = '${BALDE_CONFIRMACAO_FALHOU}'`), contar(`balde LIKE 'rede:%'`)]
+  const original = console.error
+  console.error = () => {}
+  try {
+    c.estado.provedorFora = true
+    for (const ip of ['203.0.113.70', '203.0.113.71', '203.0.113.72']) {
+      assert.equal((await c.inscrever('nova@exemplo.test', ip)).status, 200)
+      await c.emSegundoPlano()
+    }
+    // Três pedidos recusados: os três contam no teto do dia e como falha; o limite do endereço não ficou com nenhum.
+    assert.deepEqual(limites(), [3, 0, 3, 3])
+    assert.equal(c.linha('nova@exemplo.test')!.status, 'pendente')
+    // Com o provedor de volta, a pessoa pede de novo na hora e recebe.
+    c.estado.provedorFora = false
+    assert.equal((await c.inscrever('nova@exemplo.test', '203.0.113.73')).status, 200)
+    await c.emSegundoPlano()
+    assert.deepEqual(c.enviados.map((m) => m.para), ['nova@exemplo.test'])
+    assert.deepEqual(limites(), [4, 1, 3, 4])
+    // Sem certeza de entrega, o limite do endereço fica: o e-mail pode ter saído.
+    c.estado.semResposta = true
+    assert.equal((await c.inscrever('outra@exemplo.test', '203.0.113.74')).status, 200)
+    await c.emSegundoPlano()
+    assert.deepEqual(limites(), [5, 2, 3, 5])
+    assert.equal((await c.inscrever('outra@exemplo.test', '203.0.113.75')).status, 200, 'repetido há pouco: sucesso, sem e-mail')
+    assert.deepEqual(limites(), [6, 2, 3, 6], 'o pedido repetido também conta no teto do dia')
+
+    // Com o teto em 2, os pedidos recusados pelo provedor fecham o dia como os outros.
+    const curto = cenario({ tetoDiario: 2 })
+    curto.estado.provedorFora = true
+    const codigos: number[] = []
+    for (let i = 0; i < 3; i++) {
+      codigos.push((await curto.inscrever(`d${i}@exemplo.test`, `203.0.113.${80 + i}`)).status)
+      await curto.emSegundoPlano()
+    }
+    assert.deepEqual(codigos, [200, 200, 503])
+  } finally {
+    console.error = original
+  }
+})
+
 test('provedor fora do ar: a resposta é a de sempre, a linha fica, a falha vai só ao registro, e o registro não guarda o endereço', { timeout: 10_000 }, async () => {
   const c = cenario()
   c.por('volta@exemplo.test', 'cancelado', 'c'.repeat(48), INICIO - 90 * DIA)
@@ -393,6 +475,34 @@ test('exclusão a pedido: o endereço apagado não fica nos bytes do banco nem d
   assert.ok(bytes().includes(velho))
   assert.equal(limpar(db, INICIO).pendentes, 1)
   assert.ok(!bytes().includes(velho), 'o pendente apagado sobrou nos bytes')
+})
+
+test('exclusão com outra conexão lendo: o pedido não fica preso, e a limpeza seguinte tira o endereço do arquivo', (t) => {
+  const pasta = mkdtempSync(join(tmpdir(), 'newsletter-leitor-'))
+  const arquivo = join(pasta, 'newsletter.db')
+  const db = abrirNewsletter(arquivo)
+  const leitor = abrirNewsletter(arquivo, { somenteLeitura: true })
+  t.after(() => { leitor.close(); db.close(); rmSync(pasta, { recursive: true, force: true }) })
+  const por = db.prepare(`INSERT INTO inscritos (email, status, token, criado_em, confirmado_em) VALUES (?, 'ativo', ?, ?, ?)`)
+  for (let i = 0; i < 40; i++) por.run(`fica${i}@exemplo.test`, `${i}`.padStart(48, 'f'), instante(INICIO), instante(INICIO))
+  const alvo = 'apagar-com-leitor@exemplo.test'
+  const id = Number(por.run(alvo, 'e'.repeat(48), instante(INICIO), instante(INICIO)).lastInsertRowid)
+  const bytes = () => Buffer.concat([arquivo, `${arquivo}-wal`, `${arquivo}-shm`].filter((f) => existsSync(f)).map((f) => readFileSync(f)))
+  // Uma cópia ou um comando no meio de uma leitura.
+  leitor.exec('BEGIN')
+  assert.equal((leitor.prepare(`SELECT count(*) AS n FROM inscritos`).get() as { n: number }).n, 41)
+  const inicio = Date.now()
+  assert.equal(excluirInscrito(db, id), true)
+  assert.ok(Date.now() - inicio < 3_000, `a exclusão ficou ${Date.now() - inicio} ms esperando o leitor`)
+  assert.equal(db.pragma('busy_timeout', { simple: true }), 10_000, 'a espera normal do banco volta depois do checkpoint')
+  assert.equal(db.prepare(`SELECT 1 FROM inscritos WHERE id = ?`).get(id), undefined)
+  assert.equal(semRastro(db), false, 'com o leitor aberto, o checkpoint diz que não terminou')
+  leitor.exec('COMMIT')
+  // Sem pendente vencido a apagar, a limpeza diária faz o checkpoint do mesmo jeito.
+  assert.deepEqual(limpar(db, INICIO), { pendentes: 0, eventos: 0 })
+  assert.ok(!bytes().includes(alvo), 'o endereço sobrou nos bytes')
+  assert.ok(bytes().includes('fica39@exemplo.test'))
+  assert.equal(semRastro(db), true)
 })
 
 test('e-mails: a única imagem é a marca, servida pelo site em https e com texto alternativo; nada mais é buscado na rede e os links são diretos', () => {
@@ -590,10 +700,10 @@ test('banco em arquivo próprio: permissão 600, esquema completo na abertura, e
     a.close()
 
     const b = abrirNewsletter(arquivo)
-    assert.equal(b.pragma('user_version', { simple: true }), 4)
+    assert.equal(b.pragma('user_version', { simple: true }), 6)
     assert.deepEqual(contagens(b), { ativos: 1, pendentes: 0, cancelados: 0, edicoes: 0 })
     const tabelas = (b.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all() as { name: string }[]).map((t) => t.name)
-    assert.deepEqual(tabelas, ['admin_desafios', 'admin_passkeys', 'admin_sessoes', 'boletins', 'edicoes', 'entregas', 'inscritos', 'limite_eventos'])
+    assert.deepEqual(tabelas, ['admin_desafios', 'admin_passkeys', 'admin_sessoes', 'boletins', 'edicoes', 'entregas', 'inscritos', 'limite_eventos', 'travas'])
     const colunas = (b.prepare(`SELECT name FROM pragma_table_info('inscritos')`).all() as { name: string }[]).map((c) => c.name).join(' ')
     assert.doesNotMatch(colunas, /ip|agent|navegador/)
     b.close()
@@ -687,9 +797,37 @@ test('comandos: estado traz só contagens, e limpar não cria banco', () => {
     assert.deepEqual(comando('limpar', pasta, {}, INICIO), ['pendentes apagados: 1; eventos de limite apagados: 0'])
     assert.match(comando('estado', pasta, {}, INICIO).join('\n'), /ativos 1, pendentes 0, cancelados 0/)
     assert.throws(() => comando('enviar', pasta, {}, INICIO), /uso: newsletter estado \| limpar/)
-    // Reabrir pede a remessa pelo nome e não aceita outra coisa no lugar.
-    assert.deepEqual(comando('reabrir', pasta, {}, INICIO, 'edicao:2026-11'), ['edicao:2026-11: entregas reabertas: 0 (falhas e envios sem certeza); o próximo lote tenta de novo'])
+    // Reabrir pede a remessa pelo nome, não aceita outra coisa no lugar e não diz que reabriu o que não existe.
+    assert.throws(() => comando('reabrir', pasta, {}, INICIO, 'edicao:2026-11'), /edicao:2026-11 não existe; nada mudou/)
+    assert.throws(() => comando('reabrir', pasta, {}, INICIO, 'boletim:3'), /boletim:3 não existe; nada mudou/)
     for (const alvo of [undefined, 'edicao:2026-13', 'edicao:2026-W48', "boletim:1' OR 1=1", '2026-11']) assert.throws(() => comando('reabrir', pasta, {}, INICIO, alvo), /uso: newsletter reabrir/)
+    assert.throws(() => comando('reabrir', pasta, {}, INICIO, 'edicao:2026-11', '--tudo'), /uso: newsletter reabrir/)
+    for (const args of [['edicao:2026-11'], ['edicao:2026-11', '1'], ['edicao:2026-11', '1', 'talvez'], ['edicao:2026-11', 'um', 'enviado'], ['2026-11', '1', 'enviado'], ['edicao:2026-11', '1', 'enviado', 'falha']]) {
+      assert.throws(() => comando('resolver', pasta, {}, INICIO, ...args), /uso: newsletter resolver/)
+    }
+
+    // Edição dada como enviada com uma falha esgotada e um envio sem certeza: o operador reabre só a falha e registra o que conferiu.
+    const banco = abrirNewsletter(arquivo)
+    const outra = Number(banco.prepare(`INSERT INTO inscritos (email, status, token, criado_em) VALUES ('outra@exemplo.test', 'ativo', ?, ?)`).run('c'.repeat(48), instante(INICIO)).lastInsertRowid)
+    banco.prepare(`INSERT INTO edicoes (edicao, assunto, html, markdown, status, enviados, falhas, gerada_em, enviada_em) VALUES ('2026-11', 'Edição', '<p></p>', '', 'enviada', 0, 2, ?, ?)`).run(instante(INICIO), instante(INICIO))
+    const entrega = banco.prepare(`INSERT INTO entregas (remessa, inscrito_id, situacao, tentativas, em) VALUES ('edicao:2026-11', ?, ?, ?, ?)`)
+    entrega.run(1, 'incerta', 1, instante(INICIO))
+    entrega.run(outra, 'falha', 3, instante(INICIO))
+    // Quem confirmou a inscrição um dia depois do envio não recebe a edição antiga quando ela é reaberta.
+    banco.prepare(`INSERT INTO inscritos (email, status, token, criado_em, confirmado_em) VALUES ('chegou-depois@exemplo.test', 'ativo', ?, ?, ?)`).run('d'.repeat(48), instante(INICIO + DIA), instante(INICIO + DIA))
+    banco.close()
+    const edicao = () => {
+      const b = abrirNewsletter(arquivo)
+      try { return b.prepare(`SELECT status, enviados, falhas, enviada_em FROM edicoes WHERE edicao = '2026-11'`).get() } finally { b.close() }
+    }
+    assert.deepEqual(comando('reabrir', pasta, {}, INICIO, 'edicao:2026-11', '--so-falhas'), ['edicao:2026-11: entregas reabertas: 1 (só as falhas); a remessa voltou a envio, com 1 na fila do próximo lote; 1 inscrito que confirmou a inscrição depois do primeiro envio fica de fora'])
+    assert.deepEqual(edicao(), { status: 'enviando', enviados: 0, falhas: 1, enviada_em: null })
+    assert.deepEqual(comando('reabrir', pasta, {}, INICIO, 'edicao:2026-11', '--so-falhas'), ['edicao:2026-11: nenhuma entrega a reabrir entre as falhas; nada mudou'])
+    assert.throws(() => comando('resolver', pasta, {}, INICIO, 'edicao:2026-11', String(outra), 'enviado'), /não há entrega registrada para esse inscrito nessa remessa; nada mudou/)
+    assert.deepEqual(comando('resolver', pasta, {}, INICIO, 'edicao:2026-11', '1', 'enviado'), ['edicao:2026-11: inscrito 1 registrado como enviado; a remessa segue em envio: 0 sem certeza e 1 na fila'])
+    assert.throws(() => comando('resolver', pasta, {}, INICIO, 'edicao:2026-11', '1', 'falha'), /a entrega está como "enviado": só a que ficou sem certeza se resolve; nada mudou/)
+    assert.deepEqual(edicao(), { status: 'enviando', enviados: 1, falhas: 0, enviada_em: null })
+    assert.deepEqual(comando('reabrir', pasta, {}, INICIO, 'edicao:2026-11'), ['edicao:2026-11: nenhuma entrega a reabrir; nada mudou'])
     assert.throws(() => comando(undefined, pasta, {}, INICIO), /uso:/)
   } finally {
     rmSync(pasta, { recursive: true, force: true })

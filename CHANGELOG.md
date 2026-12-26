@@ -1,5 +1,18 @@
 # Mudanças
 
+## 0.6.2 (26/12/2026)
+
+- Newsletter, envio em lote: remessa com entrega sem certeza não é mais dada como enviada. Edição e boletim ficam em envio, o painel lista as entregas a conferir, inclusive em remessa já fechada, e o envio das 14h termina com erro até alguém conferir no painel do provedor e registrar o resultado com `newsletter resolver`. A entrega é gravada antes do pedido ao provedor, para uma queda do processo não virar segundo e-mail.
+- `newsletter reabrir` devolve a envio uma remessa já fechada, com `--so-falhas` para repetir só quem ficou sem receber, e não alcança quem confirmou a inscrição depois do primeiro fecho. Remessa que fecha com tentativas esgotadas diz quantos ficaram sem receber. `reabrir` e `resolver` esperam o lote em curso terminar.
+- Um lote por vez entre o painel e o envio agendado, com trava no banco de inscritos. Três falhas seguidas encerram o lote. O saldo de envios do dia volta à meia-noite de Brasília. A pausa entre envios passa a 250 ms.
+- Edição: o painel só deixa aprovar a edição do mês anterior. Edição aprovada que não saiu dentro do mês aparece no painel como "Aprovada, mas não saiu" e faz o envio das 14h terminar com erro, em vez de sumir. A prévia que falhou é tentada de novo às 14h.
+- Boletim: a mesma chave de pedido com outro assunto ou texto é recusada, e o resto de um boletim em envio sai só pelo botão do painel.
+- Inscrição: o teto do dia conta todo pedido, de modo que a resposta não distingue quem já é inscrito, e o painel mostra a conta do dia e avisa quando o teto fecha o formulário.
+- Site: o aviso de versão preliminar fica desligado por padrão (`NEXT_PUBLIC_PRELIMINAR=1` liga). As páginas do prêmio e da metodologia dizem só a versão da metodologia.
+- Banco de inscritos: duas migrações aplicadas ao abrir, a tabela de travas e o instante do primeiro fecho de cada remessa.
+
+Para voltar atrás: API e site voltam à versão anterior como nas outras versões. O banco de inscritos já migrado não volta ao formato anterior; guarde a cópia feita pelo backup antes de instalar a versão anterior sobre ele.
+
 ## 0.6.1 (26/12/2026)
 
 - Certificado do prêmio: a linha da nota passa a "Nota pela versão 1 da metodologia", sem a palavra "preliminar". O certificado diz qual versão calculou a nota e não a qualifica.

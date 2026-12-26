@@ -53,6 +53,8 @@ export interface ContextoAdmin {
   origens: string[]
   enviar: Transporte | null
   inscricaoLigada: boolean
+  /** Teto diário de pedidos de inscrição, para o resumo do painel. */
+  tetoDiario?: number
   /** E-mails de edição e boletim que podem sair em 24 horas. */
   enviosPorDia?: number
   /** Intervalo entre dois envios do mesmo lote. */
@@ -315,7 +317,7 @@ export function rotasDoPainel(a: ContextoAdmin | undefined) {
 
   app.use('/newsletter/*', exigirSessao)
   app.route('/newsletter', painelDaNewsletter({
-    db, enviar: a.enviar, ligada: a.inscricaoLigada, enviosPorDia: a.enviosPorDia ?? ENVIOS_POR_DIA_PADRAO, envio: a.envio, pausaMs: a.pausaMs, agora,
+    db, enviar: a.enviar, ligada: a.inscricaoLigada, enviosPorDia: a.enviosPorDia ?? ENVIOS_POR_DIA_PADRAO, envio: a.envio, tetoDiario: a.tetoDiario, pausaMs: a.pausaMs, agora,
   }))
 
   return app

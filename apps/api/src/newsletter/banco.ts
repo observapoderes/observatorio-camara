@@ -138,6 +138,21 @@ CREATE INDEX idx_entregas_inscrito ON entregas(inscrito_id);
 ALTER TABLE boletins ADD COLUMN chave TEXT;
 CREATE UNIQUE INDEX idx_boletins_chave ON boletins(chave) WHERE chave IS NOT NULL;
 `,
+  // 5: trava do envio. O painel e o comando agendado são processos diferentes, e só um deles manda lote por vez.
+  `
+CREATE TABLE travas (
+  nome TEXT PRIMARY KEY,
+  dono TEXT NOT NULL,
+  vence_em INTEGER NOT NULL
+) WITHOUT ROWID;
+`,
+  // 6: instante do primeiro fecho de cada remessa. Reaberta, ela não alcança quem confirmou a inscrição depois dele.
+  `
+ALTER TABLE edicoes ADD COLUMN primeiro_fecho_em TEXT;
+ALTER TABLE boletins ADD COLUMN primeiro_fecho_em TEXT;
+UPDATE edicoes SET primeiro_fecho_em = enviada_em WHERE enviada_em IS NOT NULL;
+UPDATE boletins SET primeiro_fecho_em = enviado_em WHERE enviado_em IS NOT NULL;
+`,
 ]
 
 /** Leva o banco até a última versão do esquema. Rodar de novo não muda nada. */
@@ -170,16 +185,26 @@ export function abrirNewsletter(caminho: string, opcoes: { somenteLeitura?: bool
   return db
 }
 
+/** Quanto o checkpoint espera por outra conexão antes de desistir. */
+const ESPERA_DO_CHECKPOINT_MS = 250
+
 /**
  * Depois de apagar dado pessoal: leva o arquivo de escrita adiantada (WAL) para o banco e o zera. O banco já
  * sobrescreve o que foi apagado; sem este passo, o endereço continuaria legível no WAL até o checkpoint seguinte.
  * Com outra conexão lendo, o checkpoint fica parcial e o próximo o completa.
  */
-export function semRastro(db: BancoNewsletter): void {
+export function semRastro(db: BancoNewsletter): boolean {
+  // Com outra conexão lendo (uma cópia, um comando), o checkpoint não termina: ele desiste logo, para não prender o
+  // pedido pela espera normal do banco, e a limpeza diária o repete. Devolve se o arquivo ficou limpo.
+  const espera = db.pragma('busy_timeout', { simple: true }) as number
   try {
-    db.pragma('wal_checkpoint(TRUNCATE)')
+    db.pragma(`busy_timeout = ${ESPERA_DO_CHECKPOINT_MS}`)
+    const [r] = db.pragma('wal_checkpoint(TRUNCATE)') as { busy: number }[]
+    return r?.busy === 0
   } catch {
-    // Banco ocupado: o checkpoint seguinte resolve.
+    return false
+  } finally {
+    db.pragma(`busy_timeout = ${espera}`)
   }
 }
 

@@ -3,10 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { P, Secao } from '@/components/texto'
 import { Botao, Campo, RotuloDeEnvio, Tabela } from '@/components/ui'
-import {
-  fraseDoLote, paginas, plural, quando, situacaoDaEdicao, SITUACAO_DO_INSCRITO, textoDaEdicao,
-  type Boletim, type Edicao, type EdicaoComCorpo, type Inscrito, type ListaDeInscritos, type Lote, type Resumo,
-} from '@/lib/admin'
+import { aprovadaSemSair, type Boletim, chaveGuardadaDoBoletim, conferenciaDaRemessa, type Edicao, type EdicaoComCorpo, fraseDoLote, fraseDoTeto, guardaDaAba, type Inscrito, type ListaDeInscritos, type Lote, paginas, plural, quando, type Resumo, type SemCerteza, SITUACAO_DO_INSCRITO, situacaoDaEdicao, situacaoDoBoletim, soltarChaveDoBoletim, textoDaEdicao } from '@/lib/admin'
 import { Confirmar, Painel, Retorno, type Recado, type Sessao } from './Painel'
 
 /**
@@ -26,6 +23,26 @@ type Parte = 'numeros' | 'inscritos' | 'edicoes' | 'boletim'
 const SEM_RECADO: Record<Parte, Recado | null> = { numeros: null, inscritos: null, edicoes: null, boletim: null }
 const erroDe = (r: { erro: string }): Recado => ({ tipo: 'erro', texto: r.erro })
 const QUADRO = { height: 640 } as const
+
+/** Entregas que o provedor não confirmou: quem são, e como registrar no servidor o que foi conferido. */
+function AConferir({ remessa, onde, total, itens, fechada }: { remessa: string; onde: string; total: number; itens: SemCerteza[]; fechada: boolean }) {
+  return (
+    <div className="mt-3">
+      <p role="alert" className="campo-erro">
+        Precisa de conferência: {plural(total, 'entrega ficou', 'entregas ficaram')} sem certeza {onde}
+        {fechada ? '. O envio foi fechado mesmo assim, antes de a conferência ser exigida.' : ', e o envio não é dado como concluído enquanto isso.'} Confira cada
+        endereço no provedor e registre o resultado no servidor: <code>newsletter resolver {remessa} &lt;número do inscrito&gt; enviado|falha</code>.
+      </p>
+      <ul className="apoio mt-1 text-tinta-2">
+        {itens.map((i) => (
+          <li key={i.inscrito}>
+            Inscrito {i.inscrito}: {i.email}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 function Conteudo({ sessao }: { sessao: Sessao }) {
   const { chamar } = sessao
@@ -154,6 +171,7 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
   /**
    * Chave do pedido de envio do boletim. Fica a mesma enquanto o assunto e o texto não mudam: repetir o pedido (clique
    * dobrado, nova tentativa depois de uma falha de rede) não cria outro boletim, e a API responde que ele já existia.
+   * Até o pedido terminar ela fica também na sessão da aba, para valer depois de recarregar a página.
    */
   const chaveDoBoletim = useRef('')
   useEffect(() => {
@@ -161,8 +179,12 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
   }, [assunto, texto])
 
   const enviarBoletim = () => agir('boletim:enviar', 'boletim', async () => {
-    chaveDoBoletim.current ||= crypto.randomUUID()
+    chaveDoBoletim.current ||= chaveGuardadaDoBoletim(guardaDaAba(), assunto, texto, () => crypto.randomUUID())
     const r = await chamar<Lote>('/newsletter/boletins', { corpo: { assunto, texto, confirmar: true, chave: chaveDoBoletim.current } })
+    // Com resposta da API sobre o boletim (criado, já existente ou chave recusada), o pedido terminou. Sem resposta, a chave fica para a nova tentativa.
+    const chaveRecusada = !r.ok && r.motivo === 'chave-usada'
+    if (r.ok || chaveRecusada) soltarChaveDoBoletim(guardaDaAba())
+    if (chaveRecusada) chaveDoBoletim.current = ''
     await Promise.all([lerBoletins(), lerResumo()])
     return r.ok ? { tipo: 'ok', texto: fraseDoLote(r.dados) } : erroDe(r)
   })
@@ -175,6 +197,7 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
 
   const total = lista ? paginas(lista.total, lista.porPagina) : 1
   const ativos = resumo?.ativos ?? 0
+  const teto = resumo ? fraseDoTeto(resumo) : null
   const paraQuantos = plural(ativos, 'inscrito ativo', 'inscritos ativos')
 
   return (
@@ -188,9 +211,16 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
             </P>
             <P>
               A inscrição pública está {resumo.inscricaoLigada ? 'aberta' : 'fechada'}. O envio de e-mail{' '}
-              {resumo.envioPronto ? 'está configurado' : 'não está configurado neste servidor'}. Nas próximas 24 horas ainda cabem {resumo.saldoDoDia} de{' '}
-              {resumo.enviosPorDia} envios de edição e boletim.
+              {resumo.envioPronto ? 'está configurado' : 'não está configurado neste servidor'}. Hoje ainda cabem {resumo.saldoDoDia} de{' '}
+              {resumo.enviosPorDia} envios de edição e boletim; o saldo volta à meia-noite de Brasília.
             </P>
+            {teto && (teto.atingido ? <p role="alert" className="campo-erro mt-2">{teto.texto}</p> : <P>{teto.texto}</P>)}
+            {(resumo.confirmacoesFalhasHoje ?? 0) > 0 && (
+              <p role="alert" className="campo-erro mt-2">
+                Hoje {plural(resumo.confirmacoesFalhasHoje ?? 0, 'e-mail de confirmação não saiu', 'e-mails de confirmação não saíram')}: o provedor recusou. Quem pediu a
+                inscrição viu a mensagem de sucesso e não recebeu nada. Confira a chave, a cota e o domínio no provedor.
+              </p>
+            )}
           </>
         ) : (
           <P>Buscando os números…</P>
@@ -273,7 +303,7 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
 
       <Secao id="edicoes" titulo="Edições">
         <P>
-          A edição da semana chega aqui em prévia, na segunda de manhã.{' '}
+          A edição do mês anterior chega aqui em prévia, na primeira segunda-feira entre os dias 2 e 8.{' '}
           {resumo?.envio === 'automatico'
             ? 'O envio é automático: ela sai às 14h, horário de Brasília, se não for vetada.'
             : 'O envio é manual: ela só sai às 14h, horário de Brasília, se for aprovada aqui.'}{' '}
@@ -282,6 +312,12 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
         </P>
         <Retorno recado={recados.edicoes} />
         {edicoes && edicoes.length === 0 && <P>Nenhuma edição guardada.</P>}
+        {(edicoes ?? []).filter(aprovadaSemSair).map((e) => (
+          <p key={e.edicao} role="alert" className="campo-erro mt-2">
+            A edição {e.edicao} foi aprovada e não saiu: deixou de ser a do mês anterior, e o envio das 14h não a manda mais. Para mandá-la, use Enviar agora; para
+            encerrar, use Vetar.
+          </p>
+        ))}
         {edicoes && edicoes.length > 0 && (
           <Tabela legenda="Edições guardadas" className="mt-4">
             <thead>
@@ -317,7 +353,7 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
                       <Botao onClick={() => void verEdicao(e)} aria-label={`Ver a prévia da edição ${e.edicao}`} aria-disabled={ocupado !== '' || undefined}>
                         Ver a prévia
                       </Botao>
-                      {e.status === 'previa' && !e.aprovadaEm && resumo?.envio !== 'automatico' && (
+                      {e.status === 'previa' && !e.aprovadaEm && resumo?.envio !== 'automatico' && e.agendavel !== false && (
                         <Confirmar
                           rotulo="Aprovar"
                           nome={`Aprovar ${e.edicao}`}
@@ -330,7 +366,7 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
                           aoConfirmar={() => void aprovar(e)}
                         />
                       )}
-                      {(e.status === 'previa' || e.status === 'enviando') && (
+                      {(e.status === 'previa' || (e.status === 'enviando' && conferenciaDaRemessa(e) === null)) && (
                         <Confirmar
                           rotulo={e.status === 'previa' ? 'Enviar agora' : 'Enviar o próximo lote'}
                           nome={`${e.status === 'previa' ? 'Enviar agora a edição' : 'Enviar o próximo lote de'} ${e.edicao}`}
@@ -374,13 +410,16 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
             <p className="apoio mt-1 text-tinta-2">
               Texto: {textoDaEdicao(previa.caminho)}
               {previa.modelo ? ` (${previa.modelo})` : ''}
-              {previa.aprovadaEm ? `. Aprovada em ${quando(previa.aprovadaEm)}` : ''}
+              {previa.aprovadaEm ? `. Aprovada em ${quando(previa.aprovadaEm)}${aprovadaSemSair(previa) ? ', mas não saiu: o envio das 14h não a manda mais' : ''}` : ''}
               {previa.observacao ? `. Registro da montagem: ${previa.observacao}` : ''}
             </p>
             {!previa.temCancelamento && (
               <p role="alert" className="campo-erro mt-2">
                 Erro: esta edição não traz o link de cancelamento e não pode ser enviada.
               </p>
+            )}
+            {previa.semCerteza && previa.semCerteza.length > 0 && (
+              <AConferir remessa={`edicao:${previa.edicao}`} onde={`na edição ${previa.edicao}`} total={previa.incertas ?? previa.semCerteza.length} itens={previa.semCerteza} fechada={previa.status !== 'enviando'} />
             )}
             <iframe title={`Prévia da edição ${previa.edicao}`} srcDoc={previa.html} sandbox="" className="mt-3 block w-full border" style={QUADRO} />
           </div>
@@ -469,12 +508,12 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
               {boletins.map((b) => (
                 <tr key={b.id}>
                   <th scope="row">{b.assunto}</th>
-                  <td>{b.status === 'enviado' ? 'Enviado' : `Envio em andamento, faltam ${b.restantes}`}</td>
+                  <td>{situacaoDoBoletim(b)}</td>
                   <td className="num">{b.enviados}</td>
                   <td className="num">{b.falhas}</td>
                   <td className="hidden sm:table-cell">{quando(b.criadoEm)}</td>
                   <td>
-                    {b.status === 'enviando' && (
+                    {b.status === 'enviando' && conferenciaDaRemessa(b) === null && (
                       <Botao onClick={() => void continuarBoletim(b)} aria-label={`Enviar o próximo lote de ${b.assunto}`} aria-disabled={ocupado !== '' || undefined}>
                         Enviar o próximo lote
                       </Botao>
@@ -485,6 +524,9 @@ function Conteudo({ sessao }: { sessao: Sessao }) {
             </tbody>
           </Tabela>
         )}
+        {(boletins ?? []).map((b) => (b.semCerteza && b.semCerteza.length > 0
+          ? <AConferir key={b.id} remessa={`boletim:${b.id}`} onde={`no boletim "${b.assunto}"`} total={b.incertas ?? b.semCerteza.length} itens={b.semCerteza} fechada={b.status !== 'enviando'} />
+          : null))}
       </Secao>
     </>
   )
