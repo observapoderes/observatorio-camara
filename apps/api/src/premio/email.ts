@@ -7,7 +7,7 @@
  * que o descarta mostra a versão clara, completa.
  */
 import { CONFIG } from '../config'
-import { enderecoDeVerificacao } from './certificado'
+import { enderecoDeVerificacao } from './certificado-dados'
 import type { DadosCertificado } from './tipos'
 
 export interface OpcoesEmail {

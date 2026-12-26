@@ -92,7 +92,8 @@ export default function CodigoPage() {
         </div>
         <p className="ressalva texto-medida mt-6">
           Para conferir o arquivo, calcule o SHA-256 dele no seu computador e compare com o valor acima. O pacote não traz os dados coletados: o
-          programa busca tudo de novo nas fontes oficiais.
+          programa busca tudo de novo nas fontes oficiais. Ficam fora dele também as rotinas de operação e a arte do certificado do prêmio: sem
+          ela, o pacote calcula e apura, mas não emite certificado.
         </p>
         <P>
           O mesmo pacote pode ser lido no GitHub, no{' '}

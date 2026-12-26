@@ -15,7 +15,7 @@ import { CONFIG } from '../config'
 import type { BancoFontes } from '../fontes/banco'
 import type { BancoRankings } from '../rankings/banco'
 import { agora, type Relogio } from '../services/legislatura'
-import { nomeDoArquivo } from './certificado'
+import { nomeDoArquivo } from './certificado-dados'
 import { certificadosDaEdicao, lerEdicao, pdfDoCertificado, type Certificado, type Edicao } from './edicoes'
 import { montarEmail, type Email } from './email'
 

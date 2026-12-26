@@ -1,5 +1,17 @@
 # Mudanças
 
+## 0.4.0 (26/12/2026)
+
+- Certificado do prêmio refeito em gravura sobre papel branco, na ideia do certificado do Observatório do Senado. O plenário inteiro ocupa a direita e gira até o raio do estado premiado apontar para o nome; as cadeiras escuras mostram o âmbito do prêmio e a bancada premiada leva a única cor quente da folha. O QR, o código e o endereço de conferência ficam no centro. A coluna de texto diz a nota, o número de concorrentes, o período apurado e a versão da metodologia, e que o prêmio mede atividade registrada, não mérito.
+- No certificado, quem não estava em exercício na data oficial do prêmio passa a ter tratamento, lido do histórico de situação que a Câmara publica: "Deputado entre 2023 e 2025" para quem teve o mandato encerrado e "Deputado licenciado" para quem segue com o mandato. Abaixo do nome vão o partido e o estado. A página do prêmio e o e-mail não mudam.
+- A linha de cargo gravada na emissão de quem não estava em exercício mas segue com o mandato passa a "Deputado Federal licenciado" (ou "afastado"), com o estado e o partido; antes saía "Exerceu o mandato", no passado, como a de quem teve o mandato encerrado.
+- Os certificados da 57ª Legislatura são reemitidos no desenho novo, com códigos novos, antes do envio aos gabinetes. Os códigos anteriores deixam de existir; nenhum tinha sido enviado.
+- Pacote público de código: a arte do certificado fica fora dele. O pacote continua a calcular e a apurar; sem a arte, `premio aprovar` para com aviso, antes de gravar, e não emite certificado. O que o resto do código usa do certificado (linha de cargo, endereço de verificação, nome do arquivo) passou a `apps/api/src/premio/certificado-dados.ts`, que é público.
+- O gerador do pacote recusa arquivo público que descreva a arte de segurança do certificado.
+- Cada certificado em PDF passa de cerca de 62 kB para cerca de 300 kB (entre 280 e 340 kB, conforme o código).
+
+Para voltar atrás: API e site voltam à versão anterior como nas outras versões, e o desenho anterior do certificado volta com ela. Certificado já enviado não muda.
+
 ## 0.3.0 (26/12/2026)
 
 - Endereço próprio: o site passa a `https://observacamara.org` e a API a `https://api.observacamara.org`. Os endereços anteriores, `camara.observasenado.org` e `api-camara.observasenado.org`, seguem respondendo durante a transição.

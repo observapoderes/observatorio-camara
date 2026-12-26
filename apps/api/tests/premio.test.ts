@@ -288,6 +288,35 @@ test('apuração com --fontes: vale o arquivo indicado e não o banco corrente, 
   }
 })
 
+test('aprovação: quem não estava em exercício na data oficial sai com o tratamento lido do histórico oficial', async () => {
+  const fontes = bancoFicticio()
+  fontes.prepare(`UPDATE deputados SET sexo = CASE uf WHEN 'SP' THEN 'F' ELSE 'M' END`).run()
+  // Na data oficial, as de São Paulo estão licenciadas e os do Acre já tinham voltado à suplência.
+  const registrar = fontes.prepare(`INSERT INTO historico (deputado_id, data_hora, situacao, condicao, partido, descricao) SELECT id, ?, ?, ?, partido, 'Saída' FROM deputados WHERE uf = ?`)
+  registrar.run('2026-11-20T10:00', 'Licença', 'Titular', 'SP')
+  registrar.run('2025-07-30T19:43', 'SUPLENCIA', 'Suplente', 'AC')
+  const rankings = abrirRankings(':memory:')
+  calcularEGravar(fontes, rankings, L57, DEPOIS, { simulacoes: 20 })
+  const apurada = apurarEGravar(fontes, rankings, L57, DEPOIS, { simulacoes: 20 })
+  const e = await aprovar(rankings, fontes, ID, DEPOIS, falso)
+  assert.equal(e.sha256, apurada.sha256, 'o tratamento é da emissão: a apuração é a mesma')
+  const certificados = certificadosDaEdicao(rankings, ID)
+  for (const x of certificados) {
+    const licenciada = x.dados.premiado.uf === 'SP'
+    assert.equal(x.dados.tratamento, licenciada ? 'Deputada licenciada' : 'Deputado entre 2023 e 2025')
+    // Quem segue com o mandato não sai, na linha de cargo, como quem o exerceu, no passado.
+    assert.match(x.dados.cargo, licenciada ? /^Deputada Federal licenciada por São Paulo, P\d$/ : /^Exerceu o mandato pelo Acre na 57ª Legislatura, P\d$/)
+  }
+  assert.deepEqual([...new Set(certificados.map((x) => x.dados.premiado.uf))].sort(), ['AC', 'SP'])
+  // Sem o campo de sexo na fonte não há tratamento, e o certificado fica com a linha de cargo.
+  const outro = abrirRankings(':memory:')
+  fontes.prepare(`UPDATE deputados SET sexo = NULL`).run()
+  calcularEGravar(fontes, outro, L57, DEPOIS, { simulacoes: 20 })
+  apurarEGravar(fontes, outro, L57, DEPOIS, { simulacoes: 20 })
+  await aprovar(outro, fontes, ID, DEPOIS, falso)
+  assert.ok(certificadosDaEdicao(outro, ID).every((x) => !('tratamento' in x.dados) && x.dados.cargo.startsWith('Exerceu o mandato ')))
+})
+
 test('aprovação: um certificado por categoria com vencedor, e a edição não é mais apurada', async () => {
   const c = cenario()
   await assert.rejects(aprovar(c.rankings, c.fontes, ID, DEPOIS, falso), /não foi apurada/)
@@ -307,6 +336,7 @@ test('aprovação: um certificado por categoria com vencedor, e a edição não 
     assert.ok(e.sha256.startsWith(x.dados.apuracao) && x.dados.apuracao.length > 0)
     const esperado = !vencedor.emExercicio ? 'Exerceu o mandato' : vencedor.deputadoId % 2 ? 'Deputada Federal' : 'Deputado Federal'
     assert.equal(x.dados.cargo, `${esperado} ${vencedor.uf === 'SP' ? 'por São Paulo' : 'pelo Acre'}${vencedor.emExercicio ? '' : ' na 57ª Legislatura'}, ${vencedor.partido}`)
+    if (vencedor.emExercicio) assert.ok(!('tratamento' in x.dados), 'quem estava em exercício não ganha tratamento à parte')
     const pdf = pdfDoCertificado(c.rankings, x.codigo.toLowerCase())!
     assert.deepEqual(pdf, await falso(x.dados))
     assert.equal(x.pdfSha256, digerir(pdf))

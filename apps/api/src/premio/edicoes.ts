@@ -11,7 +11,8 @@ import type { BancoFontes } from '../fontes/banco'
 import { sha256, type BancoRankings } from '../rankings/banco'
 import { FONTES_EXIGIDAS, montarRanking, type OpcoesCalculo } from '../rankings/calcular'
 import { agora, dataOficialDoPremio, diaBrasilia, hojeBrasilia, reguaVigente, type Legislatura, type Relogio } from '../services/legislatura'
-import { linhaDeCargo } from './certificado-arte'
+import type { RegistroSituacao } from '../calculo/exercicio'
+import { linhaDeCargo, tratamentoForaDoExercicio } from './certificado-dados'
 import { apurar } from './regras'
 import type { DadosCertificado } from './tipos'
 
@@ -154,7 +155,8 @@ export function normalizarCodigo(bruto: string): string | null {
 
 /**
  * Aprova a edição e emite um certificado por categoria, para o primeiro lugar. Se um PDF falhar, nada é gravado.
- * `fontes` só é lido: dele sai o `sexo` de cada vencedor, campo oficial da Câmara, para a linha de cargo do certificado.
+ * `fontes` só é lido: dele sai o `sexo` de cada vencedor, campo oficial da Câmara, para a linha de cargo do certificado, e o
+ * histórico de situação de quem não estava em exercício na data oficial, para o tratamento.
  * O campo não entra na apuração nem em resposta pública: o que fica gravado é a linha pronta.
  */
 export async function aprovar(db: BancoRankings, fontes: BancoFontes, id: string, relogio: Relogio, gerar: GerarCertificado): Promise<Edicao> {
@@ -162,12 +164,15 @@ export async function aprovar(db: BancoRankings, fontes: BancoFontes, id: string
   if (hashDaApuracao(e) !== e.sha256) throw new Error(`a apuração gravada da edição ${id} não bate com o SHA-256 dela`)
   const emitidoEm = agora(relogio).toISOString()
   const naFonte = fontes.prepare(`SELECT sexo FROM deputados WHERE id = ?`)
+  const situacoes = fontes.prepare(`SELECT data_hora, situacao FROM historico WHERE deputado_id = ? ORDER BY rowid`)
   const emitidos: { dados: DadosCertificado; pdf: Buffer }[] = []
   for (const { podio: [vencedor], ...c } of e.categorias) {
     if (!vencedor) continue
     // Vencedor que o banco não traz é sinal de banco errado: melhor parar do que emitir a linha sem gênero para todos.
     const deputado = naFonte.get(vencedor.deputadoId) as { sexo: string | null } | undefined
     if (!deputado) throw new Error(`o banco das fontes não traz o deputado ${vencedor.deputadoId}, vencedor de ${c.titulo}: nada foi emitido`)
+    const tratamento = vencedor.emExercicio ? null
+      : tratamentoForaDoExercicio(situacoes.all(vencedor.deputadoId) as RegistroSituacao[], { sexo: deputado.sexo, periodo: e.periodo })
     const dados: DadosCertificado = {
       codigo: novoCodigo(e.legislatura),
       edicao: { id: e.id, legislatura: e.legislatura, titulo: e.titulo, periodo: e.periodo },
@@ -176,7 +181,8 @@ export async function aprovar(db: BancoRankings, fontes: BancoFontes, id: string
         deputadoId: vencedor.deputadoId, nome: vencedor.nome, partido: vencedor.partido, uf: vencedor.uf,
         meses: vencedor.meses, nota: vencedor.nota, valor: vencedor.valor,
       },
-      cargo: linhaDeCargo({ uf: vencedor.uf, partido: vencedor.partido, legislatura: e.legislatura, emExercicio: vencedor.emExercicio, sexo: deputado.sexo }),
+      cargo: linhaDeCargo({ uf: vencedor.uf, partido: vencedor.partido, legislatura: e.legislatura, emExercicio: vencedor.emExercicio, sexo: deputado.sexo, tratamento }),
+      ...(tratamento ? { tratamento } : {}),
       metodologia: e.metodologia,
       apuracao: e.sha256.slice(0, INICIO_SHA),
       emitidoEm,

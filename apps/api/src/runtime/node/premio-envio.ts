@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { abrirFontes, caminhoFontes } from '../../fontes/banco'
-import { nomeDoArquivo } from '../../premio/certificado'
+import { nomeDoArquivo } from '../../premio/certificado-dados'
 import { idDaEdicao, pdfDoCertificado } from '../../premio/edicoes'
 import {
   chaveDeIdempotencia, COTA_DIARIA, enviarOficiais, enviarProva, filaDeEnvio, LIMITE_PADRAO, montarMensagem, planejar, repetivel, resolverIncerto,

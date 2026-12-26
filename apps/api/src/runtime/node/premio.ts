@@ -24,6 +24,7 @@ import {
   apurarEGravar, aprovar, certificadosDaEdicao, conferirSePodeApurar, divulgar, idDaEdicao, lerEdicao, recolher, revogar,
   type Certificado, type Edicao, type OrigemDasFontes,
 } from '../../premio/edicoes'
+import type { GerarCertificado } from '../../premio/edicoes'
 import { abrirRankings, type BancoRankings } from '../../rankings/banco'
 import { dataOficialDoPremio, legislatura, legislaturaCorrente, type Legislatura, type Relogio } from '../../services/legislatura'
 import { ambiente, argumento, caminhoRankings, chamadoDireto, executar, tem } from './ambiente'
@@ -204,6 +205,22 @@ export function relatorio(e: Edicao, certificados: Certificado[] = []): string {
   ].join('\n')
 }
 
+/**
+ * O gerador do PDF do certificado. O desenho dele fica fora do pacote público de código: sem ele, a aprovação para
+ * aqui, antes de ler o banco das fontes e de gravar o que for. `modulo` só muda em teste.
+ */
+export async function geradorDeCertificado(modulo = '../../premio/certificado'): Promise<GerarCertificado> {
+  let carregado: { gerarCertificado?: unknown }
+  try {
+    carregado = await import(modulo)
+  } catch (erro) {
+    if ((erro as { code?: string }).code !== 'ERR_MODULE_NOT_FOUND') throw erro
+    throw new Error('este pacote não traz o desenho do certificado do prêmio, que fica fora do código público: sem ele não há como aprovar a edição e emitir os certificados')
+  }
+  if (typeof carregado.gerarCertificado !== 'function') throw new Error(`${modulo} não traz o gerador do certificado`)
+  return carregado.gerarCertificado as GerarCertificado
+}
+
 if (chamadoDireto(import.meta.url)) {
   executar('prêmio', async () => {
     const { raiz, relogio } = ambiente()
@@ -220,11 +237,12 @@ if (chamadoDireto(import.meta.url)) {
       },
       // Só aqui o gerador de PDF é carregado: as outras ações não dependem dele. O banco das fontes só é lido.
       aprovar: async () => {
+        const gerar = await geradorDeCertificado()
         const dasFontes = caminhoFontes(raiz, leg.numero)
         if (!existsSync(dasFontes)) throw new Error(`sem banco das fontes da ${leg.numero}ª legislatura em ${raiz}: é dele que sai a linha de cargo de cada certificado`)
         const fontes = abrirFontes(dasFontes, { somenteLeitura: true })
         try {
-          return await aprovar(rankings, fontes, id, relogio, (await import('../../premio/certificado')).gerarCertificado)
+          return await aprovar(rankings, fontes, id, relogio, gerar)
         } finally {
           fontes.close()
         }

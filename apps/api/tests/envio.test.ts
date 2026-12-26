@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { CONFIG } from '../src/config'
 import type { Avaliacao } from '../src/contrato'
 import { abrirFontes, caminhoFontes } from '../src/fontes/banco'
-import { enderecoDeVerificacao } from '../src/premio/certificado'
+import { enderecoDeVerificacao } from '../src/premio/certificado-dados'
 import { aprovar, certificadosDaEdicao, divulgar, hashDaApuracao, pdfDoCertificado, revogar, type Apuracao } from '../src/premio/edicoes'
 import { montarEmail } from '../src/premio/email'
 import {
