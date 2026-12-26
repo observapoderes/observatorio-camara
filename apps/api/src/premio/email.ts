@@ -50,10 +50,17 @@ function dia(iso: string): string {
   return `${d}/${m}/${a}`
 }
 
-/** A versão 1 é preliminar; a que a suceder não herda o aviso. */
-function versao(v: string): string {
-  const n = /^v(\d+)$/.exec(v)?.[1]
-  return n ? `versão ${n}${n === '1' ? ', preliminar' : ''}` : `versão ${v}`
+/**
+ * A forma oficial de tratamento, pelo gênero que a emissão gravou no tratamento ou na linha de cargo: "Excelentíssima
+ * Senhora Deputada Fulana". Quem teve o mandato encerrado não é chamado de deputado. Sem gênero gravado volta `null`,
+ * e o e-mail fala ao gabinete.
+ */
+function tratamentoOficial(d: DadosCertificado, nome: string): string | null {
+  const genero = /^Deputad([ao])\b/.exec(d.tratamento ?? d.cargo)?.[1]
+  if (!genero) return null
+  const senhor = genero === 'a' ? 'Excelentíssima Senhora' : 'Excelentíssimo Senhor'
+  const encerrado = /^Deputad[ao] (?:em|entre) \d{4}/.test(d.tratamento ?? '')
+  return encerrado ? `${senhor} ${nome}` : `${senhor} Deputad${genero} ${nome}`
 }
 
 const POR_EXTENSO = ['', 'uma', 'duas', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez']
@@ -92,21 +99,26 @@ export function montarEmail(certificados: DadosCertificado[], o: OpcoesEmail = {
   const assunto = `${o.prova ? '[PROVA] ' : ''}Prêmio ${CONFIG.nome}: ${varios ? 'certificados' : 'certificado'} de 1º lugar de ${nome}`
 
   const prova = 'PROVA. Cópia de teste, enviada a um endereço de conferência e não ao gabinete.'
-  const saudacao = `Ao gabinete de ${nome} (${umaLinha(d.premiado.partido)}-${umaLinha(d.premiado.uf)}),`
-  // Quem escreve vem antes de tudo: o gabinete não conhece o projeto nem o domínio do remetente.
-  const abertura = `O ${CONFIG.nome} é uma iniciativa independente de acompanhamento da atividade parlamentar. `
-    + `O mandato ficou em primeiro lugar em ${quantas(certificados.length)} do prêmio desta legislatura, calculado com os dados abertos da Câmara.`
-  const semCusto = 'O prêmio não tem custo e não pede dado, resposta nem contrapartida. '
-    + 'Esta é a única mensagem desta edição, enviada ao endereço do gabinete publicado pela Câmara.'
+  // A saudação usa a forma oficial de tratamento; o resto do texto evita concordância de gênero.
+  const oficial = tratamentoOficial(d, nome)
+  const saudacao = `${oficial ?? `Ao gabinete de ${nome}`},`
+  const abertura = `O ${CONFIG.nome} tem a satisfação de comunicar que ${oficial ? 'Vossa Excelência' : 'o mandato'} obteve o primeiro lugar `
+    + `${varios ? `em ${quantas(certificados.length)}` : 'na categoria abaixo'} do ${titulo}, `
+    + `que reconhece a atividade parlamentar registrada de ${dia(d.edicao.periodo.inicio)} a ${dia(d.edicao.periodo.fim)}.`
   const completo = 'O resultado completo está em'
-  const regras = 'O prêmio não tem inscrição, indicação nem votação. O resultado vem dos dados abertos da Câmara dos Deputados, '
-    + `com registros de ${dia(d.edicao.periodo.inicio)} a ${dia(d.edicao.periodo.fim)}. A nota é a do ${CONFIG.indiceNome} (${CONFIG.indiceSigla}), de 0 a 100.`
-  const metodo = `A metodologia é a ${versao(d.metodologia)}, pública em`
-  const codigo = 'O código do cálculo está em'
+  const regras = 'O prêmio não tem inscrição, indicação nem votação. O resultado decorre exclusivamente dos dados abertos da Câmara dos Deputados, '
+    + `aplicados ao ${CONFIG.indiceNome} (${CONFIG.indiceSigla}), cuja metodologia e cujo código-fonte são públicos e podem ser conferidos por qualquer pessoa. `
+    + `O ${CONFIG.nome} é uma iniciativa cidadã independente.`
+  const metodo = 'A metodologia está em'
+  const codigo = 'O código-fonte está em'
   const anexo = varios
-    ? 'Os certificados seguem em anexo, em PDF, e o gabinete pode divulgá-los.'
-    : 'O certificado segue em anexo, em PDF, e o gabinete pode divulgá-lo.'
-  const resposta = 'Para contestar um dado ou pedir que o Observatório não escreva mais a este endereço, basta responder a este e-mail.'
+    ? 'Seguem anexos os certificados em PDF. Para consultar cada um, informe o código em'
+    : 'Segue anexo o certificado em PDF. Para consultá-lo, informe o código em'
+  const divulgar = `O gabinete pode divulgar ${varios ? 'os certificados' : 'o certificado'} livremente.`
+  const verificar = `${site}/premiacao/verificar/`
+  const resposta = 'Dúvidas, correções ou pedido para que o Observatório não escreva mais a este endereço: basta responder a este e-mail. '
+    + 'O prêmio não tem custo nem contrapartida, e esta é a única mensagem desta edição.'
+  const fecho = 'Respeitosamente,'
   const resumo = `${varios ? 'Certificados' : 'Certificado'} de 1º lugar em anexo, com o código de verificação.`
 
   const apoio = `margin:4px 0 0;font-family:${FONTE};font-size:15px;line-height:22px;color:${COR.apoio};`
@@ -136,7 +148,6 @@ ${o.prova ? `<tr><td class="pad aviso" bgcolor="${COR.aviso}" style="padding:12p
 <h1 class="t1" style="margin:0 0 20px;font-family:${FONTE};font-size:24px;line-height:30px;font-weight:700;color:${COR.tinta};">${esc(titulo)}</h1>
 ${paragrafo(esc(saudacao))}
 ${paragrafo(esc(abertura))}
-${paragrafo(esc(semCusto))}
 </td></tr>
 <tr><td class="pad" style="padding:0 32px;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
@@ -146,10 +157,10 @@ ${itens}
 <tr><td class="pad" style="padding:24px 32px 8px;">
 ${paragrafo(`${completo} ${ligacao(`${site}/premiacao/`)}.`)}
 ${paragrafo(esc(regras))}
-${paragrafo(`${esc(metodo)} ${ligacao(`${site}/metodologia/`)}. ${codigo} ${ligacao(`${site}/codigo/`)}.`)}
-${paragrafo(esc(anexo))}
+${paragrafo(`${esc(metodo)} ${ligacao(`${site}/metodologia/`)}. ${esc(codigo)} ${ligacao(`${site}/codigo/`)}.`)}
+${paragrafo(`${esc(anexo)} ${ligacao(verificar)}. ${esc(divulgar)}`)}
 ${paragrafo(esc(resposta))}
-${paragrafo(`<strong>${esc(CONFIG.nome)}</strong>`, 'margin-top:24px;')}
+${paragrafo(`${esc(fecho)}<br><strong>${esc(CONFIG.nome)}</strong>`, 'margin-top:24px;')}
 </td></tr>
 <tr><td class="pad fio t2" style="padding:16px 32px 28px;border-top:1px solid ${COR.fio};font-family:${FONTE};font-size:13px;line-height:20px;color:${COR.apoio};">${ligacao(site)} · <a class="lk" href="mailto:${esc(CONFIG.emailResposta)}" style="color:${COR.verde};text-decoration:underline;">${esc(CONFIG.emailResposta)}</a></td></tr>
 </table>
@@ -168,8 +179,6 @@ ${paragrafo(`<strong>${esc(CONFIG.nome)}</strong>`, 'margin-top:24px;')}
     '',
     abertura,
     '',
-    semCusto,
-    '',
     ...certificados.flatMap((c) => [
       umaLinha(c.categoria.titulo),
       resultado(c),
@@ -183,10 +192,12 @@ ${paragrafo(`<strong>${esc(CONFIG.nome)}</strong>`, 'margin-top:24px;')}
     `${metodo} ${site}/metodologia/`,
     `${codigo} ${site}/codigo/`,
     '',
-    anexo,
+    `${anexo} ${verificar}`,
+    divulgar,
     '',
     resposta,
     '',
+    fecho,
     CONFIG.nome,
     site,
     CONFIG.emailResposta,

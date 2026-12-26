@@ -1,5 +1,13 @@
 # Mudanças
 
+## 0.6.1 (26/12/2026)
+
+- Certificado do prêmio: a linha da nota passa a "Nota pela versão 1 da metodologia", sem a palavra "preliminar". O certificado diz qual versão calculou a nota e não a qualifica.
+- E-mail do prêmio: a saudação usa a forma oficial de tratamento ("Excelentíssima Senhora Deputada", "Excelentíssimo Senhor Deputado"), tirada do tratamento que a emissão gravou; para mandato encerrado sai sem o cargo, e quando o registro não permite decidir o e-mail volta a "Ao gabinete de". O texto comunica o primeiro lugar e o período medido, diz que o resultado vem só dos dados abertos da Câmara, aponta a metodologia, o código-fonte e a página de consulta do certificado, e fecha com "Respeitosamente".
+- Os certificados da 57ª Legislatura são reemitidos com o texto novo, com códigos novos, antes do envio aos gabinetes; os códigos anteriores deixam de existir e nenhum tinha sido enviado.
+
+Para voltar atrás: API e site voltam à versão anterior como nas outras versões. Certificado reemitido não volta ao texto anterior.
+
 ## 0.6.0 (26/12/2026)
 
 - Newsletter mensal por e-mail. A inscrição fica em `/newsletter/`, vale só depois da confirmação por link, e todo e-mail traz o link de cancelamento. Nasce desligada: sem `NEWSLETTER_LIGADA`, a API recusa a inscrição sem gravar o endereço e o formulário avisa que ela ainda não abriu. O envio em lote ainda passa por correções antes de a inscrição abrir.

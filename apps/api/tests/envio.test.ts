@@ -158,18 +158,21 @@ const TRES = [
 /** O que o e-mail tem de dizer, no HTML e no texto puro. */
 const OBRIGATORIOS = [
   'Prêmio Observatório da Câmara, 57ª Legislatura',
-  'Ao gabinete de Fulana de Tal (P1-SP),',
-  'O Observatório da Câmara é uma iniciativa independente de acompanhamento da atividade parlamentar. O mandato ficou em primeiro lugar em',
-  'do prêmio desta legislatura, calculado com os dados abertos da Câmara.',
-  'O prêmio não tem custo e não pede dado, resposta nem contrapartida. Esta é a única mensagem desta edição, enviada ao endereço do gabinete publicado pela Câmara.',
+  'Excelentíssima Senhora Deputada Fulana de Tal,',
+  'O Observatório da Câmara tem a satisfação de comunicar que Vossa Excelência obteve o primeiro lugar',
+  'do Prêmio Observatório da Câmara, 57ª Legislatura, que reconhece a atividade parlamentar registrada de 01/02/2023 a 30/11/2026.',
   'O resultado completo está em',
   'O prêmio não tem inscrição, indicação nem votação.',
-  'O resultado vem dos dados abertos da Câmara dos Deputados, com registros de 01/02/2023 a 30/11/2026.',
-  'A nota é a do Índice de Desempenho dos Deputados (IDDep), de 0 a 100.',
-  'A metodologia é a versão 1, preliminar, pública em',
-  'O código do cálculo está em',
-  'em anexo, em PDF, e o gabinete pode divulgá-',
-  'Para contestar um dado ou pedir que o Observatório não escreva mais a este endereço, basta responder a este e-mail.',
+  'O resultado decorre exclusivamente dos dados abertos da Câmara dos Deputados, aplicados ao Índice de Desempenho dos Deputados (IDDep), cuja metodologia e cujo código-fonte são públicos e podem ser conferidos por qualquer pessoa.',
+  'O Observatório da Câmara é uma iniciativa cidadã independente.',
+  'A metodologia está em',
+  'O código-fonte está em',
+  'em PDF. Para consult',
+  'informe o código em',
+  'livremente.',
+  'Dúvidas, correções ou pedido para que o Observatório não escreva mais a este endereço: basta responder a este e-mail.',
+  'O prêmio não tem custo nem contrapartida, e esta é a única mensagem desta edição.',
+  'Respeitosamente,',
 ]
 
 test('e-mail: assunto, itens obrigatórios e o mesmo conteúdo no HTML e no texto, no singular e no plural', () => {
@@ -182,31 +185,30 @@ test('e-mail: assunto, itens obrigatórios e o mesmo conteúdo no HTML e no text
       assert.ok(e.texto.includes(frase), `texto sem: ${frase}`)
       assert.ok(e.html.includes(frase), `HTML sem: ${frase}`)
     }
-    // O e-mail não fala em mérito nem lista com quem o projeto não tem vínculo.
-    for (const corpo of [e.texto, e.html]) assert.ok(!/m[ée]rito|sem v[íi]nculo/i.test(corpo))
-    for (const pagina of ['/premiacao/', '/metodologia/', '/codigo/']) {
+    // O e-mail não fala em mérito, não lista com quem o projeto não tem vínculo e não qualifica a metodologia.
+    for (const corpo of [e.texto, e.html]) assert.ok(!/m[ée]rito|sem v[íi]nculo|preliminar/i.test(corpo))
+    for (const pagina of ['/premiacao/', '/metodologia/', '/codigo/', '/premiacao/verificar/']) {
       assert.ok(e.texto.includes(`${SITE}${pagina}\n`), `texto sem ${pagina}`)
       assert.ok(e.html.includes(`href="${SITE}${pagina}"`), `HTML sem ${pagina}`)
     }
-    assert.deepEqual(e.texto.trimEnd().split('\n').slice(-3), ['Observatório da Câmara', SITE, 'contato@observacamara.org'], 'assina o projeto, sem nome de pessoa')
-    assert.ok(e.html.includes('<strong>Observatório da Câmara</strong>'))
+    assert.deepEqual(e.texto.trimEnd().split('\n').slice(-4), ['Respeitosamente,', 'Observatório da Câmara', SITE, 'contato@observacamara.org'], 'assina o projeto, sem nome de pessoa')
+    assert.ok(e.html.includes('Respeitosamente,<br><strong>Observatório da Câmara</strong>'))
     assert.doesNotMatch(e.texto + e.html + e.assunto, /[\u2013\u2014]/, 'sem travessão')
     assert.doesNotMatch(e.texto + e.html + e.assunto, /\p{Extended_Pictographic}/u, 'sem emoji')
     assert.doesNotMatch(e.texto + e.html, /PROVA/)
-    // Quem escreve vem logo depois da saudação, antes de qualquer outra coisa, e não se repete adiante.
+    // A saudação oficial abre o e-mail, o comunicado vem em seguida e as categorias logo depois; quem escreve se apresenta uma vez só.
     const linhas = e.texto.split('\n')
-    assert.ok(linhas[2].startsWith('Ao gabinete de ') && linhas[4].startsWith('O Observatório da Câmara é uma iniciativa independente'))
-    assert.ok(linhas[6].startsWith('O prêmio não tem custo'))
-    assert.ok(e.html.indexOf('Ao gabinete de ') < e.html.indexOf('iniciativa independente') && e.html.indexOf('iniciativa independente') < e.html.indexOf('O prêmio não tem custo'))
-    assert.ok(e.html.indexOf('O prêmio não tem custo') < e.html.indexOf('OC57-AAAAAAA1'))
-    for (const corpo of [e.texto, e.html]) assert.equal(corpo.match(/iniciativa independente/g)?.length, 1)
+    assert.ok(linhas[2] === 'Excelentíssima Senhora Deputada Fulana de Tal,' && linhas[4].startsWith('O Observatório da Câmara tem a satisfação de comunicar que Vossa Excelência'))
+    assert.ok(e.html.indexOf('Excelentíssima Senhora Deputada') < e.html.indexOf('tem a satisfação de comunicar') && e.html.indexOf('tem a satisfação de comunicar') < e.html.indexOf('OC57-AAAAAAA1'))
+    assert.ok(e.html.indexOf('OC57-AAAAAAA1') < e.html.indexOf('iniciativa cidadã independente'))
+    for (const corpo of [e.texto, e.html]) assert.equal(corpo.match(/iniciativa cidadã independente/g)?.length, 1)
     // Em frase, "primeiro lugar"; o numeral só no nome do documento.
     assert.doesNotMatch((e.texto + e.html).replace(/[Cc]ertificados? de 1º lugar/g, ''), /1º/)
     assert.doesNotMatch(e.texto + e.html + e.assunto, /\(a\)/)
   }
   for (const [e, frases] of [
-    [um, ['em uma categoria do prêmio desta legislatura,', 'O certificado segue em anexo', 'divulgá-lo.']],
-    [tres, ['em três categorias do prêmio desta legislatura,', 'Os certificados seguem em anexo', 'divulgá-los.']],
+    [um, ['obteve o primeiro lugar na categoria abaixo do Prêmio', 'Segue anexo o certificado em PDF. Para consultá-lo, informe o código em', 'O gabinete pode divulgar o certificado livremente.']],
+    [tres, ['obteve o primeiro lugar em três categorias do Prêmio', 'Seguem anexos os certificados em PDF. Para consultar cada um, informe o código em', 'O gabinete pode divulgar os certificados livremente.']],
   ] as const) {
     for (const frase of frases) assert.ok(e.texto.includes(frase) && e.html.includes(frase), frase)
   }
@@ -224,6 +226,25 @@ test('e-mail: assunto, itens obrigatórios e o mesmo conteúdo no HTML e no text
     assert.ok(tres.html.includes(`>${c.codigo}</span>`) && tres.html.includes(`href="${url}"`))
   }
   assert.ok(!um.texto.includes(TRES[1].codigo) && !um.html.includes(TRES[1].codigo))
+})
+
+test('e-mail: a saudação usa a forma oficial de tratamento, pelo que a emissão gravou', () => {
+  const com = (cargo: string, tratamento?: string) => montarEmail([{ ...UM, cargo, ...(tratamento ? { tratamento } : {}) }])
+  for (const [e, saudacao, quem] of [
+    [com('Deputada Federal por São Paulo, P1'), 'Excelentíssima Senhora Deputada Fulana de Tal,', 'Vossa Excelência'],
+    [com('Deputado Federal pelo Acre, P1'), 'Excelentíssimo Senhor Deputado Fulana de Tal,', 'Vossa Excelência'],
+    [com('Deputado Federal licenciado pelo Ceará, P1', 'Deputado licenciado'), 'Excelentíssimo Senhor Deputado Fulana de Tal,', 'Vossa Excelência'],
+    // Mandato encerrado: o tratamento fica, o cargo não.
+    [com('Exerceu o mandato pelo Ceará na 57ª Legislatura, P1', 'Deputada entre 2023 e 2026'), 'Excelentíssima Senhora Fulana de Tal,', 'Vossa Excelência'],
+    [com('Exerceu o mandato pelo Amapá na 57ª Legislatura, P1', 'Deputado em 2024'), 'Excelentíssimo Senhor Fulana de Tal,', 'Vossa Excelência'],
+    // Sem gênero gravado, o e-mail fala ao gabinete e não supõe tratamento.
+    [com('Mandato por São Paulo na 57ª Legislatura, P1'), 'Ao gabinete de Fulana de Tal,', 'o mandato'],
+    [com('Exerceu o mandato pelo Paraná na 57ª Legislatura, P1'), 'Ao gabinete de Fulana de Tal,', 'o mandato'],
+  ] as const) {
+    assert.equal(e.texto.split('\n')[2], saudacao)
+    assert.ok(e.html.includes(`>${saudacao}</p>`), saudacao)
+    for (const corpo of [e.texto, e.html]) assert.ok(corpo.includes(`tem a satisfação de comunicar que ${quem} obteve o primeiro lugar na categoria abaixo`), quem)
+  }
 })
 
 test('e-mail: HTML de 600 px, com a marca do site como única imagem e sem script, fonte ou outro endereço remoto fora dos links', () => {
@@ -250,7 +271,7 @@ test('e-mail: HTML de 600 px, com a marca do site como única imagem e sem scrip
 test('e-mail: texto de fora sai escapado, o assunto fica em uma linha, e não mistura premiados', () => {
   const nome = 'Ana <b>Teste</b> & "Cia"'
   const e = montarEmail([dados({ codigo: 'OC57-AAAAAAA1', valor: 70, nome, categoria: { titulo: 'Destaque <i>X</i>' } })])
-  assert.ok(e.texto.includes(`Ao gabinete de ${nome} (P1-SP),`))
+  assert.ok(e.texto.includes(`Excelentíssima Senhora Deputada ${nome},`))
   assert.ok(e.html.includes('Ana &#60;b&#62;Teste&#60;/b&#62; &#38; &#34;Cia&#34;'))
   assert.doesNotMatch(e.html, /<b>|<i>|"Cia"/)
   const forjado = montarEmail([dados({ codigo: 'OC57-AAAAAAA1', valor: 70, titulo: 'Prêmio\r\nBcc: alguem@exemplo.test' })])
@@ -322,7 +343,7 @@ test('prévia e exportação: gravam o e-mail e os PDFs como estão no banco', a
       'Idempotency-Key: premio-camara/L57/oficial/1',
     ]) assert.ok(cabecalho.includes(trecho), trecho)
     assert.equal(readFileSync(join(pasta, 'um', 'mensagem.html'), 'utf8'), montarEmail(plano.gabinetes[0].certificados.map((x) => x.dados)).html)
-    assert.match(readFileSync(join(pasta, 'um', 'mensagem.txt'), 'utf8'), /em oito categorias do prêmio desta legislatura,/)
+    assert.match(readFileSync(join(pasta, 'um', 'mensagem.txt'), 'utf8'), /em oito categorias do Prêmio Observatório da Câmara, 57ª Legislatura,/)
     gravarPrevia(c.rankings, plano, 4, join(pasta, 'quatro'))
     assert.match(readFileSync(join(pasta, 'quatro', 'cabecalho.txt'), 'utf8'), /Para: \(sem endereço oficial: sem e-mail publicado pela Câmara\)/)
     assert.throws(() => gravarPrevia(c.rankings, plano, 99, join(pasta, 'nada')), /não tem certificado válido/)
@@ -761,7 +782,7 @@ test('certificado revogado não vai em anexo nem no texto, e quem só tinha revo
   assert.ok(ana.corpo.attachments.every((a) => !a.filename.includes('uso-da-cota')))
   assert.ok(!ana.corpo.attachments.some((a) => Buffer.from(a.content, 'base64').toString('latin1').includes(daAna.codigo)))
   assert.ok(!ana.corpo.html.includes(daAna.codigo) && !ana.corpo.text.includes(daAna.codigo) && !ana.corpo.text.includes('Menor uso da cota'))
-  assert.match(ana.corpo.text, /em sete categorias do prêmio desta legislatura,/)
+  assert.match(ana.corpo.text, /em sete categorias do Prêmio Observatório da Câmara, 57ª Legislatura,/)
   assert.ok(!JSON.stringify(p.pedidos.map((x) => x.corpo.text)).includes(doTres.codigo))
 })
 
