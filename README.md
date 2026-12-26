@@ -3,7 +3,7 @@
 Acompanhamento da atividade dos deputados federais com dados abertos da Câmara dos Deputados. O site publica o IDDep (Índice de Desempenho dos Deputados), de 0 a 100, com as contagens que formam cada nota, a fonte e a data da coleta.
 
 - Site: https://observacamara.org
-- API pública, só de leitura: https://api.observacamara.org
+- API pública: https://api.observacamara.org
 - Método: [docs/METODOLOGIA.md](docs/METODOLOGIA.md)
 - Contato: contato@observacamara.org
 
@@ -53,9 +53,14 @@ pnpm --filter web test:e2e                 # sobe uma API fictícia e o site mon
 | `DADOS_DIR` | API e coleta | obrigatória |
 | `PORT`, `HOST` | API | `3022`, `127.0.0.1` |
 | `INDICE_SIGLA`, `INDICE_NOME`, `SITE_URL`, `API_URL` | API | nome e endereços do projeto |
+| `NEWSLETTER_LIGADA`, `NEWSLETTER_SEGREDO_ARQUIVO`, `NEWSLETTER_BANCO`, `NEWSLETTER_TETO_DIARIO`, `NEWSLETTER_REDE_DIARIO` | API | newsletter desligada; ver `docs/operacao.md` |
+| `ADMIN_SEGREDO_ARQUIVO`, `PASSKEY_ORIGENS`, `PASSKEY_RP_ID`, `NEWSLETTER_ENVIOS_POR_DIA` | API | painel de administração desligado; ver `docs/operacao.md` |
+| `NEWSLETTER_ENVIO`, `ADMIN_EMAIL` | API | edição mensal com envio manual e sem prévia por e-mail; ver `docs/operacao.md` |
 | `NEXT_PUBLIC_API_URL` | site | obrigatória no build |
 | `NEXT_PUBLIC_INDICE_SIGLA`, `NEXT_PUBLIC_INDICE_NOME`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_EMAIL` | site | nome e endereços do projeto |
 | `NEXT_PUBLIC_PRELIMINAR` | site | `1`: mostra o aviso de versão preliminar |
+
+A montagem do texto da edição da newsletter tem variáveis próprias, descritas em `docs/operacao.md`.
 
 ## Licença
 

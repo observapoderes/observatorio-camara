@@ -18,6 +18,7 @@ const ROTAS = [
   '/premiacao/',
   '/premiacao/verificar/',
   '/contato/',
+  '/newsletter/',
   '/sobre/',
   '/marca/',
   '/termos/',

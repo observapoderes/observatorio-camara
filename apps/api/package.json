@@ -1,6 +1,6 @@
 {
   "name": "api",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,10 +11,13 @@
     "calcular": "tsx src/runtime/node/calcular.ts",
     "rotina": "tsx src/runtime/node/rotina.ts",
     "premio": "tsx src/runtime/node/premio.ts",
-    "premio-envio": "tsx src/runtime/node/premio-envio.ts"
+    "premio-envio": "tsx src/runtime/node/premio-envio.ts",
+    "newsletter": "tsx src/runtime/node/newsletter.ts",
+    "edicao": "tsx src/runtime/node/edicao.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.20",
+    "@simplewebauthn/server": "^14.2.1",
     "better-sqlite3": "^11.5.0",
     "dotenv": "^16.4.5",
     "hono": "^4.13.28",

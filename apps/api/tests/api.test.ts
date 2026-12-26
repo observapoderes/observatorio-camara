@@ -86,7 +86,9 @@ test('pedidos sem sentido recebem 400 ou 404, sem detalhe interno', async () => 
   for (const c of ['/api/deputado/abc', '/api/deputado/1/proposicoes?tipo=REQ', '/api/deputado/1/proposicoes?porPagina=1000', '/api/deputado/1/votacoes?ano=1999', '/api/deputado/1/despesas?pagina=-1', "/api/deputado/1/proposicoes?tipo='%20OR%201=1"]) {
     assert.ok((await pedir<{ erro: string }>(c, 400)).erro)
   }
-  for (const c of ['/api/deputado/999', '/api/ranking?legislatura=58', '/api/ranking?legislatura=12', '/api/ranking?legislatura=abc', '/api/nada', '/api/admin/recalcular']) await pedir(c, 404)
+  for (const c of ['/api/deputado/999', '/api/ranking?legislatura=58', '/api/ranking?legislatura=12', '/api/ranking?legislatura=abc', '/api/nada']) await pedir(c, 404)
+  // O painel fica em /api/admin: sem configuração, responde 503 em qualquer caminho e não conta o que existe.
+  await pedir('/api/admin/recalcular', 503)
 })
 
 test('cabeçalhos: só o site lê pelo navegador, com cache curto e ETag', async () => {

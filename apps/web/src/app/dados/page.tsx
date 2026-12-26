@@ -205,7 +205,8 @@ export default async function DadosPage() {
 
       <Secao id="api" titulo="API pública">
         <P>
-          A API é aberta e só de leitura, sem cadastro nem chave. O site usa as mesmas rotas. O endereço base é <Cod>{API_PUBLICA}</Cod>.
+          As rotas de dados da API são abertas e só de leitura, sem cadastro nem chave. O site usa as mesmas rotas. As únicas rotas que gravam são a da
+          inscrição na newsletter e as do painel de administração, que só abre para a equipe do projeto. O endereço base é <Cod>{API_PUBLICA}</Cod>.
         </P>
         <Tabela legenda="Rotas públicas da API" className="mt-4">
           <thead>

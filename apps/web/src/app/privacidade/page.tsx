@@ -5,7 +5,7 @@ import { EMAIL, NOME } from '@/lib/config'
 import { redes } from '@/lib/meta'
 
 const TITULO = `Política de privacidade | ${NOME}`
-const DESCRICAO = `O que o ${NOME} faz com os dados de quem visita o site, de quem escreve e dos deputados, e como pedir acesso ou exclusão.`
+const DESCRICAO = `O que o ${NOME} faz com os dados de quem visita o site, de quem assina a newsletter, de quem escreve e dos deputados, e como pedir acesso ou exclusão.`
 
 export const metadata: Metadata = {
   title: TITULO,
@@ -19,12 +19,27 @@ const SITUACOES: { nome: string; texto: string }[] = [
   {
     nome: 'Ao abrir uma página',
     texto:
-      'O site não tem cadastro, newsletter, anúncio nem formulário que peça dado pessoal. Os campos de busca e de filtro não pedem dado pessoal: o texto digitado na busca é aplicado no seu navegador, sobre a lista já carregada, e não é enviado à API. Nas listas de deputados, o termo buscado e os filtros escolhidos ficam no endereço da página. O campo da conferência de certificado envia o código digitado à API do projeto para a consulta, e o código não fica guardado. O site não grava cookie próprio e não carrega script de medição de audiência.',
+      'O site não tem cadastro nem anúncio. O único formulário que pede dado pessoal é o da newsletter, descrito abaixo. Os campos de busca e de filtro não pedem dado pessoal: o texto digitado na busca é aplicado no seu navegador, sobre a lista já carregada, e não é enviado à API. Nas listas de deputados, o termo buscado e os filtros escolhidos ficam no endereço da página. O campo da conferência de certificado envia o código digitado à API do projeto para a consulta, e o código não fica guardado. O site não grava cookie próprio e não carrega script de medição de audiência.',
   },
   {
     nome: 'Ao consultar a API',
     texto:
-      'As páginas buscam os números na API do projeto. Para limitar os pedidos por minuto, ela conta quantos vieram de cada endereço de rede. Essa contagem fica só na memória do servidor e não é gravada em disco. Quando um pedido falha, a API registra o caminho pedido e o erro, sem o endereço de rede.',
+      'As páginas buscam os números na API do projeto. Para limitar os pedidos por minuto, ela conta quantos vieram de cada endereço de rede. Essa contagem fica só na memória do servidor e não é gravada em disco. Quando um pedido falha, a API registra o caminho pedido e o erro, sem o endereço de rede. O código dos links da newsletter e o e-mail de quem se inscreve não entram nesse registro.',
+  },
+  {
+    nome: 'Ao se inscrever na newsletter',
+    texto:
+      'Só existe se você se inscrever. Guardamos o endereço de e-mail, a situação da inscrição (aguardando confirmação, ativa ou cancelada), as datas do pedido, do envio da mensagem de confirmação, da confirmação e do cancelamento, e um código individual usado nos links de confirmar e de cancelar. Serve para enviar a newsletter, uma edição por mês e avisos ocasionais, e nada mais. O pedido que ninguém confirma é apagado depois de 30 dias. A inscrição ativa fica até você cancelar. Quem cancela continua na base, marcado como cancelado e sem receber mensagens, até pedir a exclusão. O endereço de rede e o navegador de quem se inscreve não são gravados.',
+  },
+  {
+    nome: 'Ao receber a newsletter',
+    texto:
+      'Para cada edição ou aviso, guardamos por inscrito se a mensagem saiu, falhou ou ficou sem resposta certa do serviço de envio, quantas tentativas houve e a data. Serve para não mandar a mesma mensagem duas vezes, e é apagado junto com o registro de quem pede a exclusão. As mensagens carregam a imagem da marca a partir do site do projeto: ao exibi-la, o seu programa de e-mail faz um pedido ao site, como ao abrir uma página. O projeto não registra abertura de mensagem nem clique, e os links das mensagens levam direto ao site e à API, sem endereço intermediário.',
+  },
+  {
+    nome: 'Limite de inscrições',
+    texto:
+      'Para que o formulário não sirva para encher a caixa de terceiros, a API conta os pedidos de inscrição por rede de origem e por e-mail digitado. O que fica guardado é um código embaralhado (HMAC, com chave secreta) da rede e do e-mail, junto com a hora. Sem a chave, não dá para chegar ao endereço de rede nem ao e-mail a partir desse código. O registro com mais de 24 horas é apagado.',
   },
   {
     nome: 'Ao ver a foto de um deputado',
@@ -34,7 +49,7 @@ const SITUACOES: { nome: string; texto: string }[] = [
   {
     nome: 'Ao escrever para o projeto',
     texto:
-      'Recebemos o seu e-mail, o nome que você usar e o texto que enviar. Usamos a mensagem para responder e, se for uma contestação, para conferir o dado. A caixa de correio fica em serviço do Google. Não mantemos lista de e-mails de cidadãos.',
+      'Recebemos o seu e-mail, o nome que você usar e o texto que enviar. Usamos a mensagem para responder e, se for uma contestação, para conferir o dado. A caixa de correio fica em serviço do Google. Fora da newsletter, não mantemos lista de e-mails de cidadãos.',
   },
 ]
 
@@ -44,7 +59,7 @@ export default function PrivacidadePage() {
       <h1 className="titulo-pagina">Política de privacidade</h1>
       <p className="abertura mt-3 max-w-texto">
         Você consulta o {NOME} sem se identificar. Esta página diz o que acontece com os seus dados em cada situação e de onde vêm os dados dos
-        deputados. Texto em vigor desde 25/12/2026.
+        deputados. Texto em vigor desde 26/12/2026.
       </p>
 
       <Secao id="visitante" titulo="Dados de quem visita">
@@ -56,14 +71,21 @@ export default function PrivacidadePage() {
             </li>
           ))}
         </ul>
-        <P>Não vendemos dados pessoais nem os usamos para fim partidário ou eleitoral.</P>
+        <P>
+          Não vendemos dados pessoais, não cedemos a lista de inscritos da newsletter e não usamos esses dados para fim partidário ou eleitoral.
+        </P>
       </Secao>
 
-      <Secao id="hospedagem" titulo="Hospedagem">
+      <Secao id="hospedagem" titulo="Hospedagem e envio de e-mail">
         <P>
           A Cloudflare entrega o site e a API e os protege contra abuso. Para isso, ela processa registros técnicos de cada acesso, como o endereço de
           rede e o navegador, e pode usar cookie de segurança. O processamento pode ocorrer fora do Brasil e segue a{' '}
           <Externa href="https://www.cloudflare.com/privacypolicy/">política de privacidade da Cloudflare</Externa>.
+        </P>
+        <P>
+          O Resend, serviço de envio de e-mail, recebe o endereço de quem se inscreve na newsletter e o conteúdo de cada mensagem, para entregá-la. Ele
+          mantém os próprios registros de entrega. O processamento pode ocorrer fora do Brasil e segue a{' '}
+          <Externa href="https://resend.com/legal/privacy-policy">política de privacidade do Resend</Externa>.
         </P>
       </Secao>
 
@@ -96,10 +118,26 @@ export default function PrivacidadePage() {
         <P>
           Pela Lei Geral de Proteção de Dados (Lei nº 13.709/2018), você pode perguntar se temos dados seus e pedir acesso, correção ou exclusão.
           Escreva para{' '}
-          <a href={`mailto:${EMAIL}`} className="ligacao break-all">
+          <a href={`mailto:${EMAIL}`} className="ligacao break-words">
             {EMAIL}
           </a>
           , o contato do {NOME} para dados pessoais. As mensagens não têm prazo fixado para serem apagadas. Para apagar uma que você mandou, escreva do mesmo endereço que usou.
+        </P>
+        <P>
+          Tratamos o e-mail da newsletter com o seu consentimento, dado ao pedir a inscrição e confirmado pelo link enviado ao endereço. Você pode
+          retirá-lo a qualquer momento, cancelando a inscrição.
+        </P>
+        <P>
+          <strong>Cancelar a newsletter:</strong> use o link <em>Cancelar inscrição</em> no fim de qualquer edição, ou o da mensagem de boas-vindas, e
+          clique no botão da página que abrir. Você deixa de receber as edições seguintes.
+        </P>
+        <P>
+          <strong>Apagar o seu e-mail da lista:</strong> escreva para{' '}
+          <a href={`mailto:${EMAIL}`} className="ligacao break-words">
+            {EMAIL}
+          </a>{' '}
+          a partir do endereço que quer apagar. Removemos o registro da base. As cópias de segurança do banco da newsletter ficam só no servidor do
+          projeto e duram até 14 dias: depois desse prazo, o endereço apagado não está mais em cópia alguma.
         </P>
       </Secao>
     </>

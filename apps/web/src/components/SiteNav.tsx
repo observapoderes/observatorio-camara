@@ -17,6 +17,7 @@ const NAV = [
 const MAIS = [
   { href: '/premiacao/', rotulo: 'Prêmio' },
   { href: '/sobre/', rotulo: 'Sobre o projeto' },
+  { href: '/newsletter/', rotulo: 'Newsletter' },
   { href: '/contato/#correcoes', rotulo: 'Contestar um dado' },
 ]
 

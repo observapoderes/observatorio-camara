@@ -1,5 +1,20 @@
 # Mudanças
 
+## 0.6.0 (26/12/2026)
+
+- Newsletter mensal por e-mail. A inscrição fica em `/newsletter/`, vale só depois da confirmação por link, e todo e-mail traz o link de cancelamento. Nasce desligada: sem `NEWSLETTER_LIGADA`, a API recusa a inscrição sem gravar o endereço e o formulário avisa que ela ainda não abriu. O envio em lote ainda passa por correções antes de a inscrição abrir.
+- A edição cobre o mês anterior e é montada dos bancos do projeto: votações nominais do Plenário por proposição, proposições apresentadas, ranking, movimentações do exercício do mandato e cota parlamentar. Cada bloco traz a fonte e a data da coleta. Um comentário curto, opcional, só entra se passar pela conferência contra os números e os nomes da edição; sem ele, a edição sai só com os blocos.
+- Agenda da edição: prévia na primeira segunda-feira entre os dias 2 e 8, às 9h, e envio às 14h. No modo padrão (`NEWSLETTER_ENVIO=manual`) a edição só sai se for aprovada no painel; em `automatico`, sai se não for vetada. A remessa vai em lotes (`NEWSLETTER_ENVIOS_POR_DIA`, padrão 30) e continua no dia seguinte sem repetir destinatário.
+- Painel de administração em `/admin/`, com senha guardada em arquivo e passkey, sessão de 12 horas e bloqueio depois de erros seguidos de entrada. Mostra os inscritos, a edição do mês (prévia, aprovar, vetar, enviar) e o boletim avulso, com chave de pedido contra envio repetido.
+- Proteções da inscrição: limite por endereço e por rede, por hora e por dia (`NEWSLETTER_REDE_DIARIO`, padrão 8, e `NEWSLETTER_TETO_DIARIO`, padrão 40), a mesma resposta para endereço novo e já inscrito, e endereço apagado a pedido sem resto no arquivo do banco.
+- Privacidade: a política descreve o que a newsletter guarda, os prazos, o registro de entregas e as cópias de segurança do banco de inscritos, que ficam só na máquina do projeto por 14 dias. Os e-mails carregam a marca a partir do site, e o projeto não registra abertura nem clique.
+- Os e-mails do projeto, da newsletter e do prêmio, passam a trazer a marca na faixa do topo, com o nome em texto para quem bloqueia imagem.
+- Certificado do prêmio: a frase da nota passa a "O prêmio mede a atividade registrada nos dados abertos" e sai a linha de ausência de vínculo no fecho. O e-mail do prêmio acompanha. Os certificados da 57ª Legislatura são reemitidos com o texto novo, com códigos novos, antes do envio aos gabinetes; os códigos anteriores deixam de existir e nenhum tinha sido enviado.
+- Operação: `operacao/edicao.sh` e os timers `observacamara-edicao-previa` e `observacamara-edicao-envio`, instalados com a versão. Sem a newsletter configurada, os dois só deixam uma linha no registro. A rotina semanal apaga pedidos de inscrição vencidos, e o comando `newsletter reabrir` devolve à fila uma remessa interrompida sem ninguém ter recebido.
+- Pacote público de código: a montagem do texto da edição fica fora dele, como a arte do certificado. O pacote continua a calcular e a apurar.
+
+Para voltar atrás: sem `NEWSLETTER_LIGADA` a inscrição não abre, e sem `ADMIN_SEGREDO_ARQUIVO` o painel não entra. Os timers da edição saem com `systemctl --user disable --now observacamara-edicao-previa.timer observacamara-edicao-envio.timer`. API e site voltam à versão anterior como nas outras versões; o banco de inscritos fica onde está e a versão anterior não o abre. Certificado reemitido não volta ao texto anterior.
+
 ## 0.5.0 (26/12/2026)
 
 - Selo de integridade do certificado: um HMAC-SHA256 sobre o código, o SHA-256 do PDF e os dados gravados na emissão, com um segredo que fica em arquivo fora do banco (`CERT_SEGREDO_ARQUIVO`, permissão 600). Com o selo ligado, registro mudado no banco sem o segredo deixa de conferir. Sem a variável, emissão e consulta seguem como antes.

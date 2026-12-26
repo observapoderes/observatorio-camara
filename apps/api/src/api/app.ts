@@ -1,13 +1,16 @@
-/** API pública, só leitura. Tipos em contrato.ts. */
+/** API pública. Só leitura, menos a newsletter (inscrever, confirmar, cancelar e vetar) e o painel de administração, que exige entrada. Tipos em contrato.ts. */
 import { Hono, type Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import { etag } from 'hono/etag'
 import { secureHeaders } from 'hono/secure-headers'
 import type { Dimensao, Envelope, Etapa, RespostaDeputado, RespostaLegislatura, RespostaRanking } from '../contrato'
+import { rotasDoPainel, type ContextoAdmin } from '../admin/rotas'
 import { CONFIG, origensPermitidas } from '../config'
 import { API_URL } from '../fontes/api-camara'
 import type { BancoFontes } from '../fontes/banco'
 import { TIPOS_NORMATIVOS } from '../calculo/etapas'
+import { rotasDaNewsletter, type ContextoNewsletter } from '../newsletter/rotas'
 import { certificadoDivulgado, normalizarCodigo, premioDivulgado, SQL_VERSAO_PREMIO } from '../premio/edicoes'
 import { linhaDoDeputado, linhasDoRanking, rankingVigente, type BancoRankings, type CabecalhoRanking } from '../rankings/banco'
 import { montarCsv } from '../rankings/csv'
@@ -26,6 +29,10 @@ export interface Contexto {
   segredoDoSelo?: string | null
   /** Pedidos por minuto, de todos somados, que podem ir ao banco. */
   limiteGeral?: number
+  /** Banco, segredo e envio da newsletter. Sem isto, as rotas dela respondem 503. */
+  newsletter?: ContextoNewsletter
+  /** Senha, origens e banco do painel de administração. Sem isto, as rotas dele respondem 503. */
+  admin?: ContextoAdmin
 }
 
 /** Todo parâmetro que alguma rota lê. Os outros são ignorados e não criam cópia na memória. */
@@ -39,6 +46,10 @@ class Recusa extends Error {
 const LOTE = 'https://dadosabertos.camara.leg.br/swagger/api.html#staticfile'
 /** Ranking com mais dias que isto sem recálculo é sinal de rotina parada: o recálculo é semanal. */
 export const DIAS_ATRASO = 8
+/** Páginas HTML da newsletter: só estilo embutido e formulário para a própria API, sem script nem imagem. */
+const CSP_DAS_PAGINAS = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+const NEWSLETTER = '/api/newsletter/'
+const PAINEL = '/api/admin/'
 
 export function criarApp(ctx: Contexto): Hono {
   const app = new Hono()
@@ -107,13 +118,46 @@ export function criarApp(ctx: Contexto): Hono {
   /** Sem `ano`, o último da janela. */
   const ano = (c: Context, j: { inicio: string; fim: string }) => inteiro(c, 'ano', Number(j.fim.slice(0, 4)), Number(j.inicio.slice(0, 4)), Number(j.fim.slice(0, 4)))
 
+  // Registrado antes dos cabeçalhos de segurança, que gravam os deles na volta: esta troca é a última a rodar.
+  app.use(`${NEWSLETTER}*`, async (c, next) => {
+    await next()
+    if ((c.res.headers.get('Content-Type') ?? '').includes('text/html')) c.res.headers.set('Content-Security-Policy', CSP_DAS_PAGINAS)
+  })
   app.use('*', secureHeaders({ crossOriginResourcePolicy: 'cross-origin', contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } }))
-  app.use('*', cors({ origin: origensPermitidas(ctx.relogio.ENVIRONMENT), allowMethods: ['GET', 'HEAD', 'OPTIONS'], maxAge: 86_400 }))
-  // Só leitura. OPTIONS já foi respondido pelo CORS.
+  const origin = origensPermitidas(ctx.relogio.ENVIRONMENT)
+  const corsDeLeitura = cors({ origin, allowMethods: ['GET', 'HEAD', 'OPTIONS'], maxAge: 86_400 })
+  // O formulário do site manda JSON por POST: o navegador pergunta antes, e a resposta libera o método e o cabeçalho.
+  const corsDaNewsletter = cors({ origin, allowMethods: ['GET', 'HEAD', 'POST', 'OPTIONS'], allowHeaders: ['Content-Type'], maxAge: 86_400 })
+  // O painel é o único lugar em que o navegador manda cookie: credenciais só para as origens dele, e nenhuma outra rota as aceita.
+  const corsDoPainel = cors({ origin: ctx.admin?.origens ?? [], credentials: true, allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'], allowHeaders: ['Content-Type'], maxAge: 600 })
+  app.use('*', (c, next) => (c.req.path.startsWith(PAINEL) ? corsDoPainel : c.req.path.startsWith(NEWSLETTER) ? corsDaNewsletter : corsDeLeitura)(c, next))
+  // Só leitura, menos a newsletter, que recebe POST, e o painel, que decide os próprios métodos. OPTIONS já foi respondido pelo CORS.
   app.use('*', async (c, next) => {
-    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return c.json({ erro: 'Esta API é só de leitura.' }, 405, { Allow: 'GET, HEAD, OPTIONS' })
+    const escrita = (c.req.method === 'POST' && c.req.path.startsWith(NEWSLETTER)) || c.req.path.startsWith(PAINEL)
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !escrita) return c.json({ erro: 'Esta API é só de leitura.' }, 405, { Allow: 'GET, HEAD, OPTIONS' })
     await next()
   })
+  // O painel vem antes do cache e da memória das rotas de leitura: resposta particular, nunca guardada. Quem decide a entrada é admin/rotas.ts.
+  app.use(`${PAINEL}*`, async (c, next) => {
+    if (!permitir(redeDoIp(c.req.header('cf-connecting-ip') ?? 'local'))) {
+      return c.json({ erro: 'Muitos pedidos em um minuto. Tente de novo em instantes.' }, 429, { 'Retry-After': '60' })
+    }
+    await next()
+    c.header('Cache-Control', 'private, no-store')
+  })
+  app.use(`${PAINEL}*`, bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ erro: 'Pedido grande demais.' }, 413) }))
+  app.route('/api/admin', rotasDoPainel(ctx.admin))
+  // A newsletter também vem antes: a resposta depende do token e nunca é guardada.
+  app.use(`${NEWSLETTER}*`, async (c, next) => {
+    if (!permitir(redeDoIp(c.req.header('cf-connecting-ip') ?? 'local'))) {
+      return c.json({ erro: 'Muitos pedidos em um minuto. Tente de novo em instantes.' }, 429, { 'Retry-After': '60' })
+    }
+    if (!permitirGeral('todos')) return c.json({ erro: 'Muitos acessos ao mesmo tempo. Tente de novo em instantes.' }, 503, { 'Retry-After': '30' })
+    await next()
+    c.header('Cache-Control', 'no-store')
+  })
+  app.use(`${NEWSLETTER}*`, bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ erro: 'Pedido grande demais.' }, 413) }))
+  app.route('/api/newsletter', rotasDaNewsletter(ctx.newsletter))
   app.use('/api/*', async (c, next) => {
     if (!permitir(redeDoIp(c.req.header('cf-connecting-ip') ?? 'local'))) {
       return c.json({ erro: 'Muitos pedidos em um minuto. Tente de novo em instantes.' }, 429, { 'Retry-After': '60' })

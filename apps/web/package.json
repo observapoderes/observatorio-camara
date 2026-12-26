@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -13,7 +13,7 @@
     "test:source": "node --test scripts/generate-public-source.test.mjs",
     "test:marca": "node --test scripts/gerar-marca.test.mjs",
     "test:source-path": "tsx --test src/lib/source-path.test.ts",
-    "test": "pnpm test:audit && pnpm test:source && pnpm test:marca && pnpm test:source-path && pnpm test:formato && pnpm test:plenario && pnpm test:inicial && pnpm test:deputado && pnpm test:dados && pnpm test:legislatura && pnpm test:premio && pnpm test:build",
+    "test": "pnpm test:audit && pnpm test:source && pnpm test:marca && pnpm test:source-path && pnpm test:formato && pnpm test:plenario && pnpm test:inicial && pnpm test:deputado && pnpm test:dados && pnpm test:legislatura && pnpm test:premio && pnpm test:newsletter && pnpm test:admin && pnpm test:build",
     "audit:public": "node scripts/audit-public-output.mjs out",
     "test:formato": "tsx --test src/lib/formato.test.ts",
     "test:plenario": "tsx --test src/lib/plenario.test.ts",
@@ -22,10 +22,13 @@
     "test:dados": "tsx --test src/lib/dados.test.ts",
     "test:legislatura": "tsx --test src/lib/legislatura.test.ts",
     "test:premio": "tsx --test src/lib/premio.test.ts",
+    "test:newsletter": "tsx --test src/lib/newsletter.test.ts",
+    "test:admin": "tsx --test src/lib/admin.test.ts",
     "test:build": "tsx --test src/lib/deputado-build.test.ts src/lib/arquivo-build.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "^14.2.0",
     "next": "15.5.31",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

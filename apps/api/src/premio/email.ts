@@ -2,11 +2,13 @@
  * E-mail que entrega os certificados ao gabinete: um por premiado, com todos os certificados válidos dele na edição.
  * Função pura: o HTML e o texto puro dizem o mesmo.
  *
- * HTML de tabelas com estilo em linha e 600 px de largura, sem imagem, fonte remota, script nem pixel de leitura.
+ * HTML de tabelas com estilo em linha e 600 px de largura. A única imagem é a marca na faixa, servida pelo site do
+ * projeto; não há fonte remota, script nem pixel de leitura.
  * O `<style>` do cabeçalho só troca as cores no modo escuro e aperta as margens no celular: o programa de e-mail
  * que o descarta mostra a versão clara, completa.
  */
 import { CONFIG } from '../config'
+import { faixaDaMarca } from '../newsletter/email'
 import { enderecoDeVerificacao } from './certificado-dados'
 import type { DadosCertificado } from './tipos'
 
@@ -91,8 +93,8 @@ export function montarEmail(certificados: DadosCertificado[], o: OpcoesEmail = {
 
   const prova = 'PROVA. Cópia de teste, enviada a um endereço de conferência e não ao gabinete.'
   const saudacao = `Ao gabinete de ${nome} (${umaLinha(d.premiado.partido)}-${umaLinha(d.premiado.uf)}),`
-  // Quem escreve, e com quem não tem vínculo, vem antes de tudo: o gabinete não conhece o projeto nem o domínio do remetente.
-  const abertura = `O ${CONFIG.nome} é uma iniciativa independente, sem vínculo com a Câmara dos Deputados, o Senado Federal, partidos ou governo. `
+  // Quem escreve vem antes de tudo: o gabinete não conhece o projeto nem o domínio do remetente.
+  const abertura = `O ${CONFIG.nome} é uma iniciativa independente de acompanhamento da atividade parlamentar. `
     + `O mandato ficou em primeiro lugar em ${quantas(certificados.length)} do prêmio desta legislatura, calculado com os dados abertos da Câmara.`
   const semCusto = 'O prêmio não tem custo e não pede dado, resposta nem contrapartida. '
     + 'Esta é a única mensagem desta edição, enviada ao endereço do gabinete publicado pela Câmara.'
@@ -101,7 +103,6 @@ export function montarEmail(certificados: DadosCertificado[], o: OpcoesEmail = {
     + `com registros de ${dia(d.edicao.periodo.inicio)} a ${dia(d.edicao.periodo.fim)}. A nota é a do ${CONFIG.indiceNome} (${CONFIG.indiceSigla}), de 0 a 100.`
   const metodo = `A metodologia é a ${versao(d.metodologia)}, pública em`
   const codigo = 'O código do cálculo está em'
-  const medida = 'O prêmio mede atividade registrada, não mérito.'
   const anexo = varios
     ? 'Os certificados seguem em anexo, em PDF, e o gabinete pode divulgá-los.'
     : 'O certificado segue em anexo, em PDF, e o gabinete pode divulgá-lo.'
@@ -130,7 +131,7 @@ export function montarEmail(certificados: DadosCertificado[], o: OpcoesEmail = {
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="fundo" style="background:${COR.papel};">
 <tr><td align="center" style="padding:0;">
 <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" class="fundo" style="width:100%;max-width:600px;background:${COR.papel};">
-<tr><td class="pad" bgcolor="${COR.verde}" style="padding:18px 32px;background:${COR.verde};font-family:${FONTE};font-size:18px;line-height:24px;font-weight:700;color:#ffffff;">${esc(CONFIG.nome)}</td></tr>
+${faixaDaMarca(COR.verde)}
 ${o.prova ? `<tr><td class="pad aviso" bgcolor="${COR.aviso}" style="padding:12px 32px;background:${COR.aviso};font-family:${FONTE};font-size:14px;line-height:20px;font-weight:700;color:${COR.tinta};">${esc(prova)}</td></tr>\n` : ''}<tr><td class="pad" style="padding:28px 32px 8px;">
 <h1 class="t1" style="margin:0 0 20px;font-family:${FONTE};font-size:24px;line-height:30px;font-weight:700;color:${COR.tinta};">${esc(titulo)}</h1>
 ${paragrafo(esc(saudacao))}
@@ -146,7 +147,6 @@ ${itens}
 ${paragrafo(`${completo} ${ligacao(`${site}/premiacao/`)}.`)}
 ${paragrafo(esc(regras))}
 ${paragrafo(`${esc(metodo)} ${ligacao(`${site}/metodologia/`)}. ${codigo} ${ligacao(`${site}/codigo/`)}.`)}
-${paragrafo(esc(medida))}
 ${paragrafo(esc(anexo))}
 ${paragrafo(esc(resposta))}
 ${paragrafo(`<strong>${esc(CONFIG.nome)}</strong>`, 'margin-top:24px;')}
@@ -182,8 +182,6 @@ ${paragrafo(`<strong>${esc(CONFIG.nome)}</strong>`, 'margin-top:24px;')}
     '',
     `${metodo} ${site}/metodologia/`,
     `${codigo} ${site}/codigo/`,
-    '',
-    medida,
     '',
     anexo,
     '',

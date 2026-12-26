@@ -69,6 +69,7 @@ const GRUPOS_RODAPE: { titulo: string; itens: { href: string; rotulo: string; ex
     itens: [
       { href: '/contato/#correcoes', rotulo: 'Contestar um dado' },
       { href: '/contato/', rotulo: 'Contato' },
+      { href: '/newsletter/', rotulo: 'Newsletter' },
     ],
   },
   {

@@ -159,7 +159,7 @@ const TRES = [
 const OBRIGATORIOS = [
   'Prêmio Observatório da Câmara, 57ª Legislatura',
   'Ao gabinete de Fulana de Tal (P1-SP),',
-  'O Observatório da Câmara é uma iniciativa independente, sem vínculo com a Câmara dos Deputados, o Senado Federal, partidos ou governo. O mandato ficou em primeiro lugar em',
+  'O Observatório da Câmara é uma iniciativa independente de acompanhamento da atividade parlamentar. O mandato ficou em primeiro lugar em',
   'do prêmio desta legislatura, calculado com os dados abertos da Câmara.',
   'O prêmio não tem custo e não pede dado, resposta nem contrapartida. Esta é a única mensagem desta edição, enviada ao endereço do gabinete publicado pela Câmara.',
   'O resultado completo está em',
@@ -168,7 +168,6 @@ const OBRIGATORIOS = [
   'A nota é a do Índice de Desempenho dos Deputados (IDDep), de 0 a 100.',
   'A metodologia é a versão 1, preliminar, pública em',
   'O código do cálculo está em',
-  'O prêmio mede atividade registrada, não mérito.',
   'em anexo, em PDF, e o gabinete pode divulgá-',
   'Para contestar um dado ou pedir que o Observatório não escreva mais a este endereço, basta responder a este e-mail.',
 ]
@@ -183,6 +182,8 @@ test('e-mail: assunto, itens obrigatórios e o mesmo conteúdo no HTML e no text
       assert.ok(e.texto.includes(frase), `texto sem: ${frase}`)
       assert.ok(e.html.includes(frase), `HTML sem: ${frase}`)
     }
+    // O e-mail não fala em mérito nem lista com quem o projeto não tem vínculo.
+    for (const corpo of [e.texto, e.html]) assert.ok(!/m[ée]rito|sem v[íi]nculo/i.test(corpo))
     for (const pagina of ['/premiacao/', '/metodologia/', '/codigo/']) {
       assert.ok(e.texto.includes(`${SITE}${pagina}\n`), `texto sem ${pagina}`)
       assert.ok(e.html.includes(`href="${SITE}${pagina}"`), `HTML sem ${pagina}`)
@@ -225,10 +226,17 @@ test('e-mail: assunto, itens obrigatórios e o mesmo conteúdo no HTML e no text
   assert.ok(!um.texto.includes(TRES[1].codigo) && !um.html.includes(TRES[1].codigo))
 })
 
-test('e-mail: HTML de 600 px sem imagem, script, fonte ou endereço remoto fora dos links', () => {
-  const { html } = montarEmail(TRES)
-  assert.ok(html.includes('max-width:600px') && html.includes('width="600"'))
-  assert.ok(html.includes('prefers-color-scheme:dark') && html.includes('name="color-scheme" content="light dark"'))
+test('e-mail: HTML de 600 px, com a marca do site como única imagem e sem script, fonte ou outro endereço remoto fora dos links', () => {
+  const { html: inteiro, texto } = montarEmail(TRES)
+  assert.ok(inteiro.includes('max-width:600px') && inteiro.includes('width="600"'))
+  assert.ok(inteiro.includes('prefers-color-scheme:dark') && inteiro.includes('name="color-scheme" content="light dark"'))
+  // A marca vem do site, em https, com o nome no texto alternativo; nada mais é buscado ao abrir o e-mail.
+  const imagens = inteiro.match(/<img\b[^>]*>/g) ?? []
+  assert.equal(imagens.length, 1)
+  assert.ok(imagens[0]!.startsWith(`<img src="${SITE}/marca/assinatura-horizontal-branca.png" width="163" height="48" alt="Observatório da Câmara" style="display:block;border:0;`))
+  assert.ok(inteiro.includes(`<a href="${SITE}" style="display:block;text-decoration:none;color:#ffffff;">${imagens[0]}</a>`))
+  assert.doesNotMatch(texto, /assinatura-horizontal|<img/)
+  const html = inteiro.replace(imagens[0]!, '')
   assert.doesNotMatch(html, /<(img|script|link|iframe|object|embed|form|video|audio|svg|picture|source|base|input|button)\b/i)
   assert.doesNotMatch(html, /\b(src|srcset|background|poster|action|on[a-z]+)\s*=/i)
   assert.doesNotMatch(html, /url\(|@import|@font-face|expression\(|javascript:/i)
