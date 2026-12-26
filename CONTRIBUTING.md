@@ -1,6 +1,6 @@
 # Contribuindo
 
-Críticas ao método, correções de dados e relatos técnicos chegam pelo mesmo endereço: `contato@observasenado.org`.
+Críticas ao método, correções de dados e relatos técnicos chegam pelo mesmo endereço: `contato@observacamara.org`.
 
 ## Crítica ao método
 

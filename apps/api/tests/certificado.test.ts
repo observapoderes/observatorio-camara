@@ -61,7 +61,7 @@ test('o certificado diz prêmio, edição, premiado, categoria, valor, concorren
     'Fulana de Tal', 'Deputada Federal pelo Acre, ABC',
     'Certificado de 1º lugar', 'Destaque Acre', '67,6 nota no índice, de 0 a 100', 'Concorrentes 7',
     'Período apurado 1º de fevereiro de 2023 a 30 de novembro de 2026', 'Emissão 24 de dezembro de 2026',
-    'Código de verificação CAM57-TEST-0001', 'camara.observasenado.org/premiacao/verificar/ ?codigo=CAM57-TEST-0001',
+    'Código de verificação CAM57-TEST-0001', 'observacamara.org/premiacao/verificar/ ?codigo=CAM57-TEST-0001',
     'O prêmio mede atividade registrada nos dados abertos, não mérito. Nota pela versão 1, preliminar, da metodologia; apuração 3f9a1c7be204.',
   ]) assert.ok(texto.includes(trecho), trecho)
   assert.equal(texto.match(/Iniciativa independente/g)?.length, 1, 'a ressalva aparece uma vez')
@@ -119,8 +119,8 @@ test('o texto que vem de fora sai escapado', () => {
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'))
   assert.equal(html.match(/<img\b/g)?.length, 1)
   assert.deepEqual([...html.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1]),
-    ['https://camara.observasenado.org/premiacao/verificar/?codigo=X%22%3E%3Cscript%3E1%3C%2Fscript%3E'])
-  assert.equal(enderecoDeVerificacao('A B&C'), 'https://camara.observasenado.org/premiacao/verificar/?codigo=A%20B%26C')
+    ['https://observacamara.org/premiacao/verificar/?codigo=X%22%3E%3Cscript%3E1%3C%2Fscript%3E'])
+  assert.equal(enderecoDeVerificacao('A B&C'), 'https://observacamara.org/premiacao/verificar/?codigo=A%20B%26C')
 })
 
 test('a página imprime a linha de cargo gravada, não puxa nada de fora e é a mesma para os mesmos dados', () => {

@@ -15,6 +15,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SITE_OFICIAL } from '../config'
 import { caber, escapar, legendaDoPlenario, plenario, qr } from './certificado-arte'
 import type { DadosCertificado } from './tipos'
 
@@ -23,7 +24,7 @@ const RECURSOS = fileURLToPath(new URL('../../assets/certificado/', import.meta.
 const FONTES = ['Archivo-Regular', 'Archivo-SemiBold', 'ArchivoEstreita-Bold']
 const ARQUIVOS = ['assinatura.svg', ...FONTES.map((f) => `fontes/${f}.woff2`)]
 const PRAZO_MS = 60_000
-const VERIFICAR = 'https://camara.observasenado.org/premiacao/verificar/'
+const VERIFICAR = `${SITE_OFICIAL}/premiacao/verificar/`
 
 /** Coluna de texto, em milímetros. */
 const COLUNA = 145

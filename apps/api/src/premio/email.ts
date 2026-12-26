@@ -91,7 +91,7 @@ export function montarEmail(certificados: DadosCertificado[], o: OpcoesEmail = {
 
   const prova = 'PROVA. Cópia de teste, enviada a um endereço de conferência e não ao gabinete.'
   const saudacao = `Ao gabinete de ${nome} (${umaLinha(d.premiado.partido)}-${umaLinha(d.premiado.uf)}),`
-  // Quem escreve, e com quem não tem vínculo, vem antes de tudo: o gabinete não conhece o projeto e o remetente é de observasenado.org.
+  // Quem escreve, e com quem não tem vínculo, vem antes de tudo: o gabinete não conhece o projeto nem o domínio do remetente.
   const abertura = `O ${CONFIG.nome} é uma iniciativa independente, sem vínculo com a Câmara dos Deputados, o Senado Federal, partidos ou governo. `
     + `O mandato ficou em primeiro lugar em ${quantas(certificados.length)} do prêmio desta legislatura, calculado com os dados abertos da Câmara.`
   const semCusto = 'O prêmio não tem custo e não pede dado, resposta nem contrapartida. '

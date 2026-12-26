@@ -9,7 +9,7 @@ export default function config(phase: string): NextConfig {
 
   if (!api && !emDesenvolvimento) {
     throw new Error(
-      'NEXT_PUBLIC_API_URL não definida: o build de produção precisa do endereço da API (por exemplo https://api-camara.observasenado.org). Defina a variável e rode o build de novo.',
+      'NEXT_PUBLIC_API_URL não definida: o build de produção precisa do endereço da API (por exemplo https://api.observacamara.org). Defina a variável e rode o build de novo.',
     )
   }
 

@@ -187,7 +187,7 @@ test('e-mail: assunto, itens obrigatórios e o mesmo conteúdo no HTML e no text
       assert.ok(e.texto.includes(`${SITE}${pagina}\n`), `texto sem ${pagina}`)
       assert.ok(e.html.includes(`href="${SITE}${pagina}"`), `HTML sem ${pagina}`)
     }
-    assert.deepEqual(e.texto.trimEnd().split('\n').slice(-3), ['Observatório da Câmara', SITE, 'contato@observasenado.org'], 'assina o projeto, sem nome de pessoa')
+    assert.deepEqual(e.texto.trimEnd().split('\n').slice(-3), ['Observatório da Câmara', SITE, 'contato@observacamara.org'], 'assina o projeto, sem nome de pessoa')
     assert.ok(e.html.includes('<strong>Observatório da Câmara</strong>'))
     assert.doesNotMatch(e.texto + e.html + e.assunto, /[\u2013\u2014]/, 'sem travessão')
     assert.doesNotMatch(e.texto + e.html + e.assunto, /\p{Extended_Pictographic}/u, 'sem emoji')
@@ -236,7 +236,7 @@ test('e-mail: HTML de 600 px sem imagem, script, fonte ou endereço remoto fora 
   assert.equal(html.match(/https?:\/\//g)!.length, html.match(/href="https?:\/\//g)!.length)
   const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1])
   assert.ok(hrefs.length >= 8)
-  for (const h of hrefs) assert.ok(h === SITE || h.startsWith(`${SITE}/`) || h === 'mailto:contato@observasenado.org', h)
+  for (const h of hrefs) assert.ok(h === SITE || h.startsWith(`${SITE}/`) || h === 'mailto:contato@observacamara.org', h)
 })
 
 test('e-mail: texto de fora sai escapado, o assunto fica em uma linha, e não mistura premiados', () => {
@@ -309,8 +309,8 @@ test('prévia e exportação: gravam o e-mail e os PDFs como estão no banco', a
     assert.equal(nomes.filter((n) => n.endsWith('.pdf')).length, 8)
     const cabecalho = readFileSync(join(pasta, 'um', 'cabecalho.txt'), 'utf8')
     for (const trecho of [
-      'De: Observatório da Câmara <camara@observasenado.org>', 'Para: dep.ana@camara.leg.br', 'Responder a: contato@observasenado.org',
-      'Assunto: Prêmio Observatório da Câmara: certificados de 1º lugar de Ana <b>Teste</b> & "Cia"', 'List-Unsubscribe: <mailto:contato@observasenado.org?subject=',
+      'De: Observatório da Câmara <contato@observacamara.org>', 'Para: dep.ana@camara.leg.br', 'Responder a: contato@observacamara.org',
+      'Assunto: Prêmio Observatório da Câmara: certificados de 1º lugar de Ana <b>Teste</b> & "Cia"', 'List-Unsubscribe: <mailto:contato@observacamara.org?subject=',
       'Idempotency-Key: premio-camara/L57/oficial/1',
     ]) assert.ok(cabecalho.includes(trecho), trecho)
     assert.equal(readFileSync(join(pasta, 'um', 'mensagem.html'), 'utf8'), montarEmail(plano.gabinetes[0].certificados.map((x) => x.dados)).html)
@@ -348,11 +348,11 @@ test('envio oficial: um e-mail por gabinete com endereço da Câmara, registrado
     assert.equal(x.cabecalhos['content-type'], 'application/json')
     assert.equal(x.cabecalhos['idempotency-key'], `premio-camara/L57/oficial/${g.deputadoId}`)
     assert.equal(x.cabecalhos['idempotency-key'], chaveDeIdempotencia(ID, g.deputadoId))
-    assert.equal(x.corpo.from, 'Observatório da Câmara <camara@observasenado.org>')
-    assert.equal(x.corpo.reply_to, 'contato@observasenado.org')
+    assert.equal(x.corpo.from, 'Observatório da Câmara <contato@observacamara.org>')
+    assert.equal(x.corpo.reply_to, 'contato@observacamara.org')
     assert.deepEqual(x.corpo.to, [ENDERECOS[i]], 'um destinatário por mensagem')
     assert.ok(!('cc' in x.corpo) && !('bcc' in x.corpo))
-    assert.match(x.corpo.headers['List-Unsubscribe'], /^<mailto:contato@observasenado\.org\?subject=[^>\s]+>$/)
+    assert.match(x.corpo.headers['List-Unsubscribe'], /^<mailto:contato@observacamara\.org\?subject=[^>\s]+>$/)
     assert.deepEqual(Object.keys(x.corpo.headers), ['List-Unsubscribe'])
     const email = montarEmail(g.certificados.map((y) => y.dados))
     assert.deepEqual([x.corpo.subject, x.corpo.html, x.corpo.text], [email.assunto, email.html, email.texto])

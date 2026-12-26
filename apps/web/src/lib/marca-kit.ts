@@ -1,6 +1,6 @@
 // Gerado por scripts/gerar-marca.mjs, com os arquivos de public/marca que a página /marca/ oferece.
 // Não edite à mão: rode `node scripts/gerar-marca.mjs --kit` em apps/web.
-// O desenho é a marca do Observatório da Câmara e não entra na licença MIT do código: o uso segue https://camara.observasenado.org/marca/
+// O desenho é a marca do Observatório da Câmara e não entra na licença MIT do código: o uso segue https://observacamara.org/marca/
 
 export type VersaoDaMarca = 'cor' | 'preta' | 'branca'
 
@@ -25,9 +25,9 @@ export interface DesenhoDaMarca {
 /** O pacote com todos os arquivos e o LEIA-ME. A versão muda quando um desenho ou o texto muda. */
 export const KIT = {
   "href": "/marca/observatorio-camara-marca.zip",
-  "versao": "marca-5526992d938e",
-  "bytes": 2242126,
-  "sha256": "e1ec2ebed797041e535cbbbe4118e61ae49ce4876690a9791197961283d5752f",
+  "versao": "marca-31fce9ba80d3",
+  "bytes": 2242120,
+  "sha256": "390fcc7f95ff7feaaa0ee0d4751474001312cbb2a29466d1ff17fad0494e06f0",
   "arquivos": 28
 } as const
 

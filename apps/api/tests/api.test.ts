@@ -91,8 +91,8 @@ test('pedidos sem sentido recebem 400 ou 404, sem detalhe interno', async () => 
 
 test('cabeçalhos: só o site lê pelo navegador, com cache curto e ETag', async () => {
   const { app } = cenario()
-  const r = await app.request('/api/ranking', { headers: { Origin: 'https://camara.observasenado.org' } })
-  assert.equal(r.headers.get('access-control-allow-origin'), 'https://camara.observasenado.org')
+  const r = await app.request('/api/ranking', { headers: { Origin: 'https://observacamara.org' } })
+  assert.equal(r.headers.get('access-control-allow-origin'), 'https://observacamara.org')
   assert.equal(r.headers.get('cache-control'), 'public, max-age=300')
   assert.equal(r.headers.get('x-content-type-options'), 'nosniff')
   assert.equal((await app.request('/api/ranking', { headers: { 'If-None-Match': r.headers.get('etag')! } })).status, 304)

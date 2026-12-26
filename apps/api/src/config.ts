@@ -4,15 +4,21 @@
  */
 const texto = (nome: string, padrao: string): string => process.env[nome]?.trim() || padrao
 
+/**
+ * Endereço oficial do site. Vai impresso e no QR do certificado, que não muda depois de emitido:
+ * por isso o certificado lê esta constante, e não a variável que o ambiente pode trocar.
+ */
+export const SITE_OFICIAL = 'https://observacamara.org'
+
 export const CONFIG = {
   nome: texto('PROJETO_NOME', 'Observatório da Câmara'),
   indiceSigla: texto('INDICE_SIGLA', 'IDDep'),
   indiceNome: texto('INDICE_NOME', 'Índice de Desempenho dos Deputados'),
-  siteUrl: texto('SITE_URL', 'https://camara.observasenado.org').replace(/\/+$/, ''),
-  apiUrl: texto('API_URL', 'https://api-camara.observasenado.org').replace(/\/+$/, ''),
+  siteUrl: texto('SITE_URL', SITE_OFICIAL).replace(/\/+$/, ''),
+  apiUrl: texto('API_URL', 'https://api.observacamara.org').replace(/\/+$/, ''),
   /** Remetente e endereço de resposta dos e-mails que o projeto envia. */
-  emailRemetente: texto('EMAIL_REMETENTE', 'Observatório da Câmara <camara@observasenado.org>'),
-  emailResposta: texto('EMAIL_RESPOSTA', 'contato@observasenado.org'),
+  emailRemetente: texto('EMAIL_REMETENTE', 'Observatório da Câmara <contato@observacamara.org>'),
+  emailResposta: texto('EMAIL_RESPOSTA', 'contato@observacamara.org'),
 } as const
 
 /** Origens que o navegador pode usar para ler a API: o site e, se houver, as extras separadas por vírgula. */

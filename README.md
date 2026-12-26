@@ -2,10 +2,10 @@
 
 Acompanhamento da atividade dos deputados federais com dados abertos da Câmara dos Deputados. O site publica o IDDep (Índice de Desempenho dos Deputados), de 0 a 100, com as contagens que formam cada nota, a fonte e a data da coleta.
 
-- Site: https://camara.observasenado.org
-- API pública, só de leitura: https://api-camara.observasenado.org
+- Site: https://observacamara.org
+- API pública, só de leitura: https://api.observacamara.org
 - Método: [docs/METODOLOGIA.md](docs/METODOLOGIA.md)
-- Contato: contato@observasenado.org
+- Contato: contato@observacamara.org
 
 Projeto independente, sem vínculo com a Câmara dos Deputados, partidos ou mandatos. A nota resume atividade registrada em dados oficiais. Ela não mede mérito, honestidade nem posição política, e não é recomendação de voto. **A metodologia está na versão 1, preliminar e em revisão.**
 

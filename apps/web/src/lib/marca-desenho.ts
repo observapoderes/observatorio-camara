@@ -1,6 +1,6 @@
 // Gerado por scripts/gerar-marca.mjs, com a mesma geometria dos arquivos de public/marca.
 // Não edite à mão: rode `node scripts/gerar-marca.mjs --svg` em apps/web.
-// O desenho é a marca do Observatório da Câmara e não entra na licença MIT do código: o uso segue https://camara.observasenado.org/marca/
+// O desenho é a marca do Observatório da Câmara e não entra na licença MIT do código: o uso segue https://observacamara.org/marca/
 
 /** Unidade da federação cujo raio fica em destaque na marca. */
 export const DESTAQUE = "DF"

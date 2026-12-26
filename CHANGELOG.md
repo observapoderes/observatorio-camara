@@ -1,5 +1,15 @@
 # Mudanças
 
+## 0.3.0 (26/12/2026)
+
+- Endereço próprio: o site passa a `https://observacamara.org` e a API a `https://api.observacamara.org`. Os endereços anteriores, `camara.observasenado.org` e `api-camara.observasenado.org`, seguem respondendo durante a transição.
+- O certificado do prêmio traz, impresso e no QR, `observacamara.org/premiacao/verificar/`. Esse endereço é fixo no código e não acompanha a configuração do ambiente: certificado emitido não se reimprime.
+- API: `SITE_URL`, `API_URL`, `EMAIL_REMETENTE` e `EMAIL_RESPOSTA` têm o domínio novo como padrão. `ORIGENS_EXTRAS` recebe origens adicionais que podem ler a API pelo navegador, separadas por vírgula.
+- Site: endereço, API pública e contato vêm de `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_API_PUBLICA` e `NEXT_PUBLIC_EMAIL`, com o domínio novo como padrão. Sitemap, `robots.txt`, política de conteúdo e pacote da marca acompanham.
+- A auditoria da saída pública aceita as caixas do projeto nos dois domínios (`@observacamara.org` e `@observasenado.org`) e recusa domínio parecido, subdomínio e sufixo a mais.
+
+Para voltar atrás: API e site voltam à versão anterior como nas outras versões; os endereços anteriores não foram desligados.
+
 ## 0.2.0 (25/12/2026)
 
 - Prêmio Observatório da Câmara: a página `/premiacao/` traz as regras, as ressalvas e o resultado da legislatura. O resultado é lido da API e aparece ou some com a divulgação, sem nova publicação do site.
