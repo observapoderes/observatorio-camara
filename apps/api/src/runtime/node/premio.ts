@@ -7,6 +7,8 @@
  *              corrente ou, com --fontes, de um arquivo guardado, que só é lido
  *   aprovar    fecha a apuração e emite um certificado por categoria; lê no banco das fontes, sem gravar, o sexo de
  *              cada vencedor, para a linha de cargo do certificado
+ *   podio      emite os certificados de segundo e terceiro lugar do Grande Prêmio de uma edição já aprovada ou
+ *              divulgada; não muda os que existem, e rodar de novo não emite outros
  *   minuta     --pasta=DIR [--categoria=ID]  grava em DIR as amostras dos certificados de uma edição ainda apurada, com
  *              o código de zeros e a marca MINUTA, SEM VALIDADE; não grava certificado nem envia nada
  *   divulgar   põe o resultado no ar        recolher   tira do ar
@@ -31,7 +33,7 @@ import { abrirFontes, caminhoFontes, tabelasDoEsquema, type BancoFontes } from '
 import type { Cliente } from '../../fontes/http'
 import {
   apurarEGravar, aprovar, certificadosDaEdicao, codigoDeMinuta, conferirSePodeApurar, dadosDeMinuta, divulgar, idDaEdicao, lerCertificado, lerEdicao, recolher,
-  estadoDoSelo, revogar, selarCertificados,
+  emitirPodio, estadoDoSelo, revogar, selarCertificados,
   type Certificado, type Edicao, type OrigemDasFontes,
 } from '../../premio/edicoes'
 import { nomeDoArquivo } from '../../premio/certificado-dados'
@@ -192,7 +194,7 @@ export function relatorio(e: Edicao, certificados: Certificado[] = []): string {
   const vazias = e.categorias.filter((c) => c.podio.length === 0)
   const situacao = (id: string): string => {
     const doCertificado = certificados.filter((c) => c.dados.categoria.id === id)
-    return doCertificado.map((c) => ` [${c.codigo}${c.revogadoEm ? `, revogado: ${c.motivo}` : ''}]`).join('')
+    return doCertificado.map((c) => ` [${c.codigo}${c.dados.premiado.lugar ? `, ${c.dados.premiado.lugar}º lugar` : ''}${c.revogadoEm ? `, revogado: ${c.motivo}` : ''}]`).join('')
   }
   return [
     `${e.titulo} (${e.id}): ${e.status}`,
@@ -296,6 +298,18 @@ if (chamadoDireto(import.meta.url)) {
         const fontes = fontesParaLer()
         try {
           return await aprovar(rankings, fontes, id, relogio, gerar, { segredo: selo.segredo })
+        } finally {
+          fontes.close()
+        }
+      },
+      podio: async () => {
+        const gerar = await geradorDeCertificado()
+        const fontes = fontesParaLer()
+        try {
+          const emitidos = await emitirPodio(rankings, fontes, id, relogio, gerar, { segredo: selo.segredo })
+          console.log(emitidos.length === 0
+            ? '[prêmio] segundo e terceiro lugares do Grande Prêmio já tinham certificado: nada foi emitido\n'
+            : `[prêmio] emitidos agora: ${emitidos.map((c) => `${c.codigo}, ${c.dados.premiado.lugar}º lugar, ${c.dados.premiado.nome}`).join('; ')}. Os outros certificados não mudaram.\n`)
         } finally {
           fontes.close()
         }

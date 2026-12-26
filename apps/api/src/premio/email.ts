@@ -1,5 +1,6 @@
 /**
- * E-mail que entrega os certificados ao gabinete: um por premiado, com todos os certificados válidos dele na edição.
+ * E-mail que entrega os certificados ao gabinete: um por premiado, com todos os certificados de primeiro lugar dele na
+ * edição. O de segundo ou de terceiro lugar no Grande Prêmio vai em mensagem própria.
  * Função pura: o HTML e o texto puro dizem o mesmo.
  *
  * HTML de tabelas com estilo em linha e 600 px de largura. A única imagem é a marca na faixa, servida pelo site do
@@ -9,12 +10,15 @@
  */
 import { CONFIG } from '../config'
 import { faixaDaMarca } from '../newsletter/email'
-import { enderecoDeVerificacao } from './certificado-dados'
+import { diaBrasilia } from '../services/legislatura'
+import { categoriaComLugar, enderecoDeVerificacao, lugarDoCertificado, lugarPorExtenso } from './certificado-dados'
 import type { DadosCertificado } from './tipos'
 
 export interface OpcoesEmail {
   /** Cópia de teste: leva a faixa "PROVA" no assunto e no corpo. */
   prova?: boolean
+  /** Quando o gabinete recebeu os certificados de primeiro lugar da mesma edição, se recebeu: a mensagem diz que complementa aquela. */
+  anterior?: string | null
 }
 export interface Email { assunto: string; html: string; texto: string }
 
@@ -73,9 +77,10 @@ const quantas = (n: number): string => `${POR_EXTENSO[n] ?? n} ${n === 1 ? 'cate
 function resultado(d: DadosCertificado): string {
   const onde = d.categoria.eixo === 'dimensao' ? `nesta dimensão do ${CONFIG.indiceSigla}` : `no ${CONFIG.indiceSigla}`
   const nota = `com nota ${umaCasa(d.premiado.valor)} ${onde}`
+  const lugar = lugarPorExtenso(d)
   return d.categoria.concorrentes === 1
     ? `Único concorrente da categoria, ${nota}.`
-    : `Primeiro lugar entre ${inteiro(d.categoria.concorrentes)} concorrentes, ${nota}.`
+    : `${lugar[0].toUpperCase()}${lugar.slice(1)} lugar entre ${inteiro(d.categoria.concorrentes)} concorrentes, ${nota}.`
 }
 
 const ligacao = (url: string, rotulo: string = semEsquema(url)): string =>
@@ -91,20 +96,26 @@ export function montarEmail(certificados: DadosCertificado[], o: OpcoesEmail = {
   if (certificados.some((c) => c.premiado.deputadoId !== d.premiado.deputadoId || c.edicao.id !== d.edicao.id)) {
     throw new Error('um e-mail leva os certificados de um só premiado, de uma só edição')
   }
+  const lugar = lugarDoCertificado(d)
+  if (certificados.some((c) => lugarDoCertificado(c) !== lugar)) throw new Error('certificados de lugares diferentes não vão no mesmo e-mail')
   const varios = certificados.length > 1
   const site = CONFIG.siteUrl
   const titulo = umaLinha(d.edicao.titulo)
   const nome = umaLinha(d.premiado.nome)
   // Sem a legislatura, que o corpo já diz: o nome do premiado precisa caber na lista de mensagens do celular.
-  const assunto = `${o.prova ? '[PROVA] ' : ''}Prêmio ${CONFIG.nome}: ${varios ? 'certificados' : 'certificado'} de 1º lugar de ${nome}`
+  const assunto = `${o.prova ? '[PROVA] ' : ''}Prêmio ${CONFIG.nome}: ${varios ? 'certificados' : 'certificado'} de ${lugar}º lugar de ${nome}${lugar > 1 ? ` no ${umaLinha(d.categoria.titulo)}` : ''}`
 
   const prova = 'PROVA. Cópia de teste, enviada a um endereço de conferência e não ao gabinete.'
   // A saudação usa a forma oficial de tratamento; o resto do texto evita concordância de gênero.
   const oficial = tratamentoOficial(d, nome)
   const saudacao = `${oficial ?? `Ao gabinete de ${nome}`},`
-  const abertura = `O ${CONFIG.nome} tem a satisfação de comunicar que ${oficial ? 'Vossa Excelência' : 'o mandato'} obteve o primeiro lugar `
-    + `${varios ? `em ${quantas(certificados.length)}` : 'na categoria abaixo'} do ${titulo}, `
+  const abertura = `O ${CONFIG.nome} tem a satisfação de comunicar que ${oficial ? 'Vossa Excelência' : 'o mandato'} obteve o ${lugarPorExtenso(d)} lugar `
+    + `${varios ? `em ${quantas(certificados.length)}` : lugar > 1 ? `na categoria ${umaLinha(d.categoria.titulo)}` : 'na categoria abaixo'} do ${titulo}, `
     + `que reconhece a atividade parlamentar registrada de ${dia(d.edicao.periodo.inicio)} a ${dia(d.edicao.periodo.fim)}.`
+  // O e-mail dos primeiros lugares diz que é a única mensagem da edição: quem o recebeu precisa saber por que chega outra.
+  const complemento = o.anterior
+    ? `Esta mensagem complementa a que enviamos em ${dia(diaBrasilia(new Date(o.anterior)))}, que continua válida, e traz só o certificado de ${lugarPorExtenso(d)} lugar.`
+    : null
   const completo = 'O resultado completo está em'
   const regras = 'O prêmio não tem inscrição, indicação nem votação. O resultado decorre exclusivamente dos dados abertos da Câmara dos Deputados, '
     + `aplicados ao ${CONFIG.indiceNome} (${CONFIG.indiceSigla}), cuja metodologia e cujo código-fonte são públicos e podem ser conferidos por qualquer pessoa. `
@@ -117,13 +128,13 @@ export function montarEmail(certificados: DadosCertificado[], o: OpcoesEmail = {
   const divulgar = `O gabinete pode divulgar ${varios ? 'os certificados' : 'o certificado'} livremente.`
   const verificar = `${site}/premiacao/verificar/`
   const resposta = 'Dúvidas, correções ou pedido para que o Observatório não escreva mais a este endereço: basta responder a este e-mail. '
-    + 'O prêmio não tem custo nem contrapartida, e esta é a única mensagem desta edição.'
+    + `O prêmio não tem custo nem contrapartida${complemento ? '' : ', e esta é a única mensagem desta edição'}.`
   const fecho = 'Respeitosamente,'
-  const resumo = `${varios ? 'Certificados' : 'Certificado'} de 1º lugar em anexo, com o código de verificação.`
+  const resumo = `${varios ? 'Certificados' : 'Certificado'} de ${lugar}º lugar em anexo, com o código de verificação.`
 
   const apoio = `margin:4px 0 0;font-family:${FONTE};font-size:15px;line-height:22px;color:${COR.apoio};`
   const itens = certificados.map((c, i) => `<tr><td class="fio" style="padding:14px 0;border-top:1px solid ${COR.fio};${i === certificados.length - 1 ? `border-bottom:1px solid ${COR.fio};` : ''}">
-<p class="t1" style="margin:0;font-family:${FONTE};font-size:18px;line-height:24px;font-weight:700;color:${COR.tinta};">${esc(umaLinha(c.categoria.titulo))}</p>
+<p class="t1" style="margin:0;font-family:${FONTE};font-size:18px;line-height:24px;font-weight:700;color:${COR.tinta};">${esc(umaLinha(categoriaComLugar(c)))}</p>
 <p class="t2" style="${apoio}">${esc(resultado(c))}</p>
 <p class="t2" style="${apoio}">Certificado <span class="t1" style="font-family:${MONO};font-weight:700;color:${COR.tinta};">${esc(c.codigo)}</span>. ${ligacao(enderecoDeVerificacao(c.codigo), 'Verificar o código')}</p>
 </td></tr>`).join('\n')
@@ -147,7 +158,7 @@ ${faixaDaMarca(COR.verde)}
 ${o.prova ? `<tr><td class="pad aviso" bgcolor="${COR.aviso}" style="padding:12px 32px;background:${COR.aviso};font-family:${FONTE};font-size:14px;line-height:20px;font-weight:700;color:${COR.tinta};">${esc(prova)}</td></tr>\n` : ''}<tr><td class="pad" style="padding:28px 32px 8px;">
 <h1 class="t1" style="margin:0 0 20px;font-family:${FONTE};font-size:24px;line-height:30px;font-weight:700;color:${COR.tinta};">${esc(titulo)}</h1>
 ${paragrafo(esc(saudacao))}
-${paragrafo(esc(abertura))}
+${paragrafo(esc(abertura))}${complemento ? `\n${paragrafo(esc(complemento))}` : ''}
 </td></tr>
 <tr><td class="pad" style="padding:0 32px;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
@@ -179,8 +190,9 @@ ${paragrafo(`${esc(fecho)}<br><strong>${esc(CONFIG.nome)}</strong>`, 'margin-top
     '',
     abertura,
     '',
+    ...(complemento ? [complemento, ''] : []),
     ...certificados.flatMap((c) => [
-      umaLinha(c.categoria.titulo),
+      umaLinha(categoriaComLugar(c)),
       resultado(c),
       `Certificado ${c.codigo}. Verificação: ${enderecoDeVerificacao(c.codigo)}`,
       '',

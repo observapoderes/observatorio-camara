@@ -5,7 +5,10 @@ export interface DadosCertificado {
   codigo: string
   edicao: { id: string; legislatura: number; titulo: string; periodo: { inicio: string; fim: string } }
   categoria: Pick<CategoriaPremio, 'id' | 'eixo' | 'titulo' | 'recorte' | 'concorrentes'>
-  premiado: Pick<Premiado, 'deputadoId' | 'nome' | 'partido' | 'uf' | 'meses' | 'nota' | 'valor'>
+  premiado: Pick<Premiado, 'deputadoId' | 'nome' | 'partido' | 'uf' | 'meses' | 'nota' | 'valor'> & {
+    /** Só nos certificados de segundo e terceiro lugar do Grande Prêmio. Ausente quer dizer primeiro lugar. */
+    lugar?: 2 | 3
+  }
   /**
    * A linha abaixo do nome, montada na emissão por `linhaDeCargo`: o cargo de quem estava em exercício na data oficial
    * do prêmio, ou o mandato exercido de quem não estava. Quem não estava em exercício mas segue com o mandato sai como

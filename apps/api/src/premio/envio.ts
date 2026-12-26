@@ -1,7 +1,7 @@
 /**
  * Envio dos certificados aos gabinetes pelo Resend (API HTTP): quem recebe, o registro de cada tentativa e o pedido.
  *
- * Um e-mail por premiado, só para o endereço institucional que a Câmara publica. A linha entra em `premio_envios`
+ * Um e-mail por premiado e por remessa, só para o endereço institucional que a Câmara publica. A linha entra em `premio_envios`
  * como 'enviando' antes do pedido e vira 'aceito' ou 'falhou' com a resposta. Sem resposta clara (queda de rede,
  * prazo esgotado, erro 5xx, 409 da chave de idempotência), a linha continua 'enviando': é o resultado incerto, que
  * ocupa a vaga do envio oficial e só se repete a pedido, com a mesma chave de idempotência.
@@ -15,9 +15,10 @@ import { CONFIG } from '../config'
 import type { BancoFontes } from '../fontes/banco'
 import type { BancoRankings } from '../rankings/banco'
 import { agora, type Relogio } from '../services/legislatura'
-import { nomeDoArquivo } from './certificado-dados'
+import { lugarDoCertificado, nomeDoArquivo } from './certificado-dados'
 import { certificadosDaEdicao, lerEdicao, pdfDoCertificado, type Certificado, type Edicao } from './edicoes'
 import { montarEmail, type Email } from './email'
+import type { DadosCertificado } from './tipos'
 
 /** O único domínio que recebe envio oficial. */
 export const DOMINIO_OFICIAL = '@camara.leg.br'
@@ -36,12 +37,20 @@ export const ESPERA_MINIMA_MS = 2 * PRAZO_MS
 const TETO_DOS_ANEXOS = 40 * 1024 * 1024
 const FALHAS_SEGUIDAS = 3
 
+/**
+ * O que uma mensagem leva: 'vencedores', os certificados de primeiro lugar; 'podio', o de segundo ou terceiro lugar no
+ * Grande Prêmio, emitido depois. Cada remessa tem fila, registro e chave de idempotência próprios: enviar uma não alcança a outra.
+ */
+export type Remessa = 'vencedores' | 'podio'
+const remessaDoCertificado = (d: DadosCertificado): Remessa => (lugarDoCertificado(d) === 1 ? 'vencedores' : 'podio')
+
 export interface Envio {
   id: number
   edicaoId: string
   deputadoId: number
   destinatario: string
   tipo: 'prova' | 'oficial'
+  remessa: Remessa
   status: 'enviando' | 'aceito' | 'falhou'
   provedorId: string | null
   erro: string | null
@@ -51,12 +60,14 @@ export interface Envio {
 interface LinhaEnvio {
   id: number; edicao_id: string; deputado_id: number; destinatario: string; tipo: Envio['tipo']; status: Envio['status']
   provedor_id: string | null; erro: string | null; iniciado_em: string; concluido_em: string | null
+  /** Ausente em banco aberto só para leitura antes de ganhar a coluna. */
+  remessa?: Remessa
 }
 
 /** Todas as tentativas da edição, oficiais e de prova, na ordem em que foram feitas. */
 export const enviosDaEdicao = (db: BancoRankings, edicaoId: string): Envio[] =>
   (db.prepare(`SELECT * FROM premio_envios WHERE edicao_id = ? ORDER BY id`).all(edicaoId) as LinhaEnvio[]).map((r) => ({
-    id: r.id, edicaoId: r.edicao_id, deputadoId: r.deputado_id, destinatario: r.destinatario, tipo: r.tipo, status: r.status,
+    id: r.id, edicaoId: r.edicao_id, deputadoId: r.deputado_id, destinatario: r.destinatario, tipo: r.tipo, remessa: r.remessa ?? 'vencedores', status: r.status,
     provedorId: r.provedor_id, erro: r.erro, iniciadoEm: r.iniciado_em, concluidoEm: r.concluido_em,
   }))
 
@@ -85,7 +96,7 @@ export interface Gabinete {
   nome: string
   partido: string
   uf: string
-  /** Os certificados válidos do premiado, na ordem das categorias. Revogado não entra. */
+  /** Os certificados válidos do premiado na remessa, na ordem das categorias. Revogado não entra. */
   certificados: Certificado[]
   endereco: string | null
   /** Por que não há endereço oficial; nulo quando há. */
@@ -93,19 +104,22 @@ export interface Gabinete {
   situacao: Situacao
   /** O envio oficial que decide a situação: o aceito, o incerto ou, no pendente, a última falha. */
   envio: Envio | null
-  /** Quando saiu o primeiro pedido oficial ao gabinete nesta edição, com qualquer resultado; nulo sem pedido. */
+  /** Quando saiu o primeiro pedido oficial ao gabinete nesta remessa, com qualquer resultado; nulo sem pedido. */
   primeiroPedidoEm: string | null
+  /** Na remessa do pódio, quando o provedor aceitou a mensagem dos primeiros lugares do mesmo gabinete; nulo se não houve. */
+  anterior: string | null
 }
-export interface Plano { edicao: Edicao; gabinetes: Gabinete[]; envios: Envio[] }
+export interface Plano { edicao: Edicao; remessa: Remessa; gabinetes: Gabinete[]; envios: Envio[] }
 
-/** Quem receberia, com o quê e em que pé está. Não usa rede e não grava nada. */
-export function planejar(rankings: BancoRankings, fontes: BancoFontes, edicaoId: string): Plano {
+/** Quem receberia, com o quê e em que pé está, numa das remessas da edição. Não usa rede e não grava nada. */
+export function planejar(rankings: BancoRankings, fontes: BancoFontes, edicaoId: string, remessa: Remessa = 'vencedores'): Plano {
   const edicao = lerEdicao(rankings, edicaoId)
   if (!edicao) throw new Error(`a edição ${edicaoId} não foi apurada`)
-  const envios = enviosDaEdicao(rankings, edicaoId)
+  const todos = enviosDaEdicao(rankings, edicaoId)
+  const envios = todos.filter((e) => e.remessa === remessa)
   const porDeputado = new Map<number, Certificado[]>()
   for (const c of certificadosDaEdicao(rankings, edicaoId)) {
-    if (c.revogadoEm) continue
+    if (c.revogadoEm || remessaDoCertificado(c.dados) !== remessa) continue
     const id = c.dados.premiado.deputadoId
     porDeputado.set(id, [...(porDeputado.get(id) ?? []), c])
   }
@@ -120,9 +134,14 @@ export function planejar(rankings: BancoRankings, fontes: BancoFontes, edicaoId:
     const incerto = oficiais.find((e) => e.status === 'enviando')
     const situacao: Situacao = aceito ? 'enviado' : incerto ? 'incerto' : endereco ? 'pendente' : 'sem-endereco'
     const primeiroPedidoEm = oficiais.reduce<string | null>((m, e) => (m === null || e.iniciadoEm < m ? e.iniciadoEm : m), null)
-    return { deputadoId, nome, partido, uf, certificados, endereco, semEndereco, situacao, envio: aceito ?? incerto ?? oficiais.at(-1) ?? null, primeiroPedidoEm }
+    const anterior = remessa === 'podio'
+      ? todos.find((e) => e.remessa === 'vencedores' && e.tipo === 'oficial' && e.status === 'aceito' && e.deputadoId === deputadoId)?.concluidoEm ?? null
+      : null
+    return {
+      deputadoId, nome, partido, uf, certificados, endereco, semEndereco, situacao, envio: aceito ?? incerto ?? oficiais.at(-1) ?? null, primeiroPedidoEm, anterior,
+    }
   })
-  return { edicao, gabinetes, envios }
+  return { edicao, remessa, gabinetes, envios }
 }
 
 /**
@@ -146,8 +165,9 @@ export function filaDeEnvio(plano: Plano, instante: number, repetirIncertos = fa
   return repetirIncertos ? [...plano.gabinetes.filter((g) => repetivel(g, instante)), ...pendentes] : pendentes
 }
 
-/** Fixa por edição e deputado: o provedor não entrega duas vezes o pedido que chegar repetido em 24 horas. */
-export const chaveDeIdempotencia = (edicaoId: string, deputadoId: number): string => `premio-camara/${edicaoId}/oficial/${deputadoId}`
+/** Fixa por edição, deputado e remessa: o provedor não entrega duas vezes o pedido que chegar repetido em 24 horas. */
+export const chaveDeIdempotencia = (edicaoId: string, deputadoId: number, remessa: Remessa = 'vencedores'): string =>
+  `premio-camara/${edicaoId}/oficial/${deputadoId}${remessa === 'podio' ? '/podio' : ''}`
 
 export interface Anexo { codigo: string; nome: string; pdf: Buffer }
 export interface Mensagem { de: string; para: string; resposta: string; email: Email; anexos: Anexo[]; cabecalhos: Record<string, string> }
@@ -166,7 +186,7 @@ export function montarMensagem(rankings: BancoRankings, g: Gabinete, para: strin
     de: CONFIG.emailRemetente,
     para,
     resposta: CONFIG.emailResposta,
-    email: montarEmail(g.certificados.map((c) => c.dados), o),
+    email: montarEmail(g.certificados.map((c) => c.dados), { ...o, anterior: g.anterior }),
     anexos,
     cabecalhos: { 'List-Unsubscribe': `<mailto:${CONFIG.emailResposta}?subject=${encodeURIComponent('Não receber mensagens')}>` },
   }
@@ -269,17 +289,17 @@ export async function pedir(p: Provedor, corpo: unknown, idempotencia: string): 
 }
 
 /** Grava a linha 'enviando'. Devolve nulo se o envio oficial do deputado já está aceito ou em curso. */
-function abrir(db: BancoRankings, e: Pick<Envio, 'edicaoId' | 'deputadoId' | 'destinatario' | 'tipo'>, quando: string, repetir: boolean): number | null {
+function abrir(db: BancoRankings, e: Pick<Envio, 'edicaoId' | 'deputadoId' | 'destinatario' | 'tipo' | 'remessa'>, quando: string, repetir: boolean): number | null {
   try {
     return db.transaction(() => {
       if (repetir) {
         db.prepare(
           `UPDATE premio_envios SET status = 'falhou', erro = coalesce(erro, 'incerto: sem resposta registrada') || '; repetido com a mesma chave', concluido_em = ?
-           WHERE edicao_id = ? AND deputado_id = ? AND tipo = 'oficial' AND status = 'enviando'`,
-        ).run(quando, e.edicaoId, e.deputadoId)
+           WHERE edicao_id = ? AND deputado_id = ? AND remessa = ? AND tipo = 'oficial' AND status = 'enviando'`,
+        ).run(quando, e.edicaoId, e.deputadoId, e.remessa)
       }
-      const r = db.prepare(`INSERT INTO premio_envios (edicao_id, deputado_id, destinatario, tipo, status, iniciado_em) VALUES (?, ?, ?, ?, 'enviando', ?)`)
-        .run(e.edicaoId, e.deputadoId, e.destinatario, e.tipo, quando)
+      const r = db.prepare(`INSERT INTO premio_envios (edicao_id, deputado_id, destinatario, tipo, remessa, status, iniciado_em) VALUES (?, ?, ?, ?, ?, 'enviando', ?)`)
+        .run(e.edicaoId, e.deputadoId, e.destinatario, e.tipo, e.remessa, quando)
       return Number(r.lastInsertRowid)
     }).immediate()
   } catch (err) {
@@ -303,6 +323,8 @@ export interface Contexto {
   rankings: BancoRankings
   fontes: BancoFontes
   edicaoId: string
+  /** Sem ela, a dos primeiros lugares. */
+  remessa?: Remessa
   relogio: Relogio
   provedor: Provedor
   /** Recebe uma linha por mensagem tratada. */
@@ -319,11 +341,12 @@ function exigirDivulgada(e: Edicao): void {
 async function enviarUm(c: Contexto, g: Gabinete, para: string, tipo: Envio['tipo'], repetir: boolean): Promise<Resultado | null> {
   // Montar antes de registrar: PDF que falta ou não bate interrompe sem deixar linha aberta.
   const mensagem = montarMensagem(c.rankings, g, para, { prova: tipo === 'prova' })
-  const id = abrir(c.rankings, { edicaoId: c.edicaoId, deputadoId: g.deputadoId, destinatario: para, tipo }, agora(c.relogio).toISOString(), repetir)
+  const remessa = c.remessa ?? 'vencedores'
+  const id = abrir(c.rankings, { edicaoId: c.edicaoId, deputadoId: g.deputadoId, destinatario: para, tipo, remessa }, agora(c.relogio).toISOString(), repetir)
   if (id === null) return null
   // A prova tem chave própria, por tentativa: não ocupa a do envio oficial.
-  const chave = tipo === 'oficial' ? chaveDeIdempotencia(c.edicaoId, g.deputadoId) : `premio-camara/${c.edicaoId}/prova/${g.deputadoId}/${id}`
-  const corpo = corpoDoPedido(mensagem, { projeto: 'observatorio-camara', envio: `premio-${tipo}`, edicao: c.edicaoId })
+  const chave = tipo === 'oficial' ? chaveDeIdempotencia(c.edicaoId, g.deputadoId, remessa) : `premio-camara/${c.edicaoId}/prova/${g.deputadoId}/${id}`
+  const corpo = corpoDoPedido(mensagem, { projeto: 'observatorio-camara', envio: `premio-${tipo}`, edicao: c.edicaoId, ...(remessa === 'podio' ? { remessa } : {}) })
   const r = await pedir(c.provedor, corpo, chave)
   fechar(c.rankings, id, r, agora(c.relogio).toISOString())
   return r
@@ -336,7 +359,7 @@ export interface Resumo { naFila: number; aceitos: number; falhas: number; incer
  * Para na hora em cota, chave recusada, resultado incerto ou três falhas seguidas.
  */
 export async function enviarOficiais(c: Contexto, o: { confirmar: number; limite?: number; repetirIncertos?: boolean }): Promise<Resumo> {
-  const plano = planejar(c.rankings, c.fontes, c.edicaoId)
+  const plano = planejar(c.rankings, c.fontes, c.edicaoId, c.remessa)
   exigirDivulgada(plano.edicao)
   const fila = filaDeEnvio(plano, agora(c.relogio).getTime(), o.repetirIncertos ?? false)
   if (!Number.isInteger(o.confirmar) || o.confirmar !== fila.length) {
@@ -378,10 +401,10 @@ export async function enviarOficiais(c: Contexto, o: { confirmar: number; limite
 /** Envia o e-mail de um premiado a um endereço de conferência, com a faixa "PROVA". Fica registrado como prova e não conta como envio oficial. */
 export async function enviarProva(c: Contexto, deputadoId: number, para: string): Promise<Resultado> {
   const destino = enderecoDeProva(para)
-  const plano = planejar(c.rankings, c.fontes, c.edicaoId)
+  const plano = planejar(c.rankings, c.fontes, c.edicaoId, c.remessa)
   exigirDivulgada(plano.edicao)
   const g = plano.gabinetes.find((x) => x.deputadoId === deputadoId)
-  if (!g) throw new Error(`o deputado ${deputadoId} não tem certificado válido na edição ${c.edicaoId}`)
+  if (!g) throw new Error(`o deputado ${deputadoId} não tem certificado válido na edição ${c.edicaoId}, nesta remessa`)
   const r = await enviarUm(c, g, destino, 'prova', false)
   if (!r) throw new Error('a prova não foi registrada')
   return r
@@ -391,11 +414,11 @@ export async function enviarProva(c: Contexto, deputadoId: number, para: string)
  * Fecha um resultado incerto depois de conferido no painel do provedor: 'aceito' se a mensagem saiu,
  * 'falhou' se não saiu (o gabinete volta a ficar pendente).
  */
-export function resolverIncerto(db: BancoRankings, edicaoId: string, deputadoId: number, como: 'aceito' | 'falhou', relogio: Relogio, provedorId: string | null = null): void {
+export function resolverIncerto(db: BancoRankings, edicaoId: string, deputadoId: number, como: 'aceito' | 'falhou', relogio: Relogio, provedorId: string | null = null, remessa: Remessa = 'vencedores'): void {
   const r = db.prepare(
     `UPDATE premio_envios SET status = ?, provedor_id = coalesce(?, provedor_id), concluido_em = ?,
        erro = coalesce(erro, 'incerto: sem resposta registrada') || '; conferido à mão: ' || ?
-     WHERE edicao_id = ? AND deputado_id = ? AND tipo = 'oficial' AND status = 'enviando'`,
-  ).run(como, provedorId, agora(relogio).toISOString(), como, edicaoId, deputadoId)
+     WHERE edicao_id = ? AND deputado_id = ? AND remessa = ? AND tipo = 'oficial' AND status = 'enviando'`,
+  ).run(como, provedorId, agora(relogio).toISOString(), como, edicaoId, deputadoId, remessa)
   if (r.changes !== 1) throw new Error(`não há envio incerto do deputado ${deputadoId} na edição ${edicaoId}`)
 }

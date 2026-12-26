@@ -105,8 +105,8 @@ export default function PrivacidadePage() {
           </li>
         </Lista>
         <P>
-          Enviamos uma mensagem por edição do prêmio ao e-mail institucional do gabinete, publicado pela Câmara, só aos primeiros lugares de cada
-          categoria. Guardamos o registro desse envio: endereço, data e resultado. O gabinete pode pedir para não receber, respondendo à mensagem ou
+          Do prêmio, enviamos só os certificados, ao e-mail institucional do gabinete, publicado pela Câmara: uma mensagem por edição aos primeiros
+          lugares de cada categoria e outra ao segundo e ao terceiro lugares do Grande Prêmio. Guardamos o registro do envio: endereço, data e resultado. O gabinete pode pedir para não receber, respondendo à mensagem ou
           pelo <Link href="/contato/" className="ligacao">contato</Link>.
         </P>
         <P>

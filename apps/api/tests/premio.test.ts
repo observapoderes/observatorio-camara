@@ -8,7 +8,7 @@ import { criarApp } from '../src/api/app'
 import type { Avaliacao, RespostaCertificado, RespostaPremio, RespostaRanking } from '../src/contrato'
 import { abrirFontes, caminhoFontes, registrarColeta } from '../src/fontes/banco'
 import {
-  apurarEGravar, aprovar, certificadoDivulgado, certificadosDaEdicao, codigoDeMinuta, dadosDeMinuta, divulgar, estadoDoSelo, hashDaApuracao, idDaEdicao, lerCertificado, lerEdicao, normalizarCodigo, novoCodigo, pdfDoCertificado, premioDivulgado, recolher, revogar, selarCertificados,
+  apurarEGravar, aprovar, certificadoDivulgado, certificadosDaEdicao, codigoDeMinuta, dadosDeMinuta, divulgar, emitirPodio, estadoDoSelo, hashDaApuracao, idDaEdicao, lerCertificado, lerEdicao, normalizarCodigo, novoCodigo, pdfDoCertificado, premioDivulgado, recolher, revogar, selarCertificados,
 } from '../src/premio/edicoes'
 import { apurar } from '../src/premio/regras'
 import { conferirSelo, lerSegredoDoSelo, selar } from '../src/premio/selo'
@@ -493,7 +493,7 @@ test('aprovação: um certificado por categoria com vencedor, e a edição não 
 test('aprovação: PDF que falha ou apuração trocada no meio não grava nada', async () => {
   const c = cenario()
   c.apurar()
-  await assert.rejects(aprovar(c.rankings, abrirFontes(':memory:'), ID, DEPOIS, falso), /o banco das fontes não traz o deputado \d+, vencedor de Grande Prêmio/)
+  await assert.rejects(aprovar(c.rankings, abrirFontes(':memory:'), ID, DEPOIS, falso), /o banco das fontes não traz o deputado \d+, 1º lugar em Grande Prêmio/)
   await assert.rejects(aprovar(c.rankings, c.fontes, ID, DEPOIS, async (d) => (d.categoria.id === 'dimensao-cota' ? Buffer.from('erro') : falso(d))), /Menor uso da cota não saiu em PDF/)
   await assert.rejects(aprovar(c.rankings, c.fontes, ID, DEPOIS, async (d) => {
     c.rankings.prepare(`UPDATE premio_edicoes SET sha256 = 'outro' WHERE id = ?`).run(ID)
@@ -550,7 +550,7 @@ test('API: 404 até divulgar; divulgar, recolher e revogar aparecem sem reinicia
   assert.equal(lerCertificado(c.rankings, codigo)!.motivo, 'Nome trocado')
   // O resultado passa a dizer qual categoria teve o certificado revogado, sem refazer a apuração.
   const comRevogacao = await c.pedir<RespostaPremio>('/api/premio')
-  assert.deepEqual(comRevogacao.revogados, [{ categoria: 'geral', codigo, revogadoEm: '2026-12-10T15:00:00.000Z', motivo: 'Nome trocado' }])
+  assert.deepEqual(comRevogacao.revogados, [{ categoria: 'geral', lugar: 1, codigo, revogadoEm: '2026-12-10T15:00:00.000Z', motivo: 'Nome trocado' }])
   assert.deepEqual([comRevogacao.sha256, comRevogacao.categorias, comRevogacao.populacao], [premio.sha256, premio.categorias, premio.populacao], 'a revogação fica fora do SHA-256')
   const outro = certificadosDaEdicao(c.rankings, ID).at(-1)!
   revogar(c.rankings, outro.codigo, 'Dado da fonte corrigido', relogio('2026-12-11'))

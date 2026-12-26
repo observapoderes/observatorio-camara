@@ -11,6 +11,9 @@
  *   resolver   --deputado=ID --resultado=aceito|falhou [--provedor-id=ID]     fecha um incerto conferido no painel
  *   estado     enviados, pendentes, falhas e incertos
  *
+ * Toda ação trata de uma remessa: sem opção, a dos primeiros lugares; com --remessa=podio, a dos certificados de segundo
+ * e terceiro lugar do Grande Prêmio, emitidos por `premio podio`. Uma não envia nem mostra os certificados da outra.
+ *
  * Só `prova` e `enviar` usam a rede. Pedem RESEND_CHAVE_ARQUIVO (arquivo de permissão 600 com a chave do provedor)
  * e aceitam RESEND_URL, que só pode ser https://api.resend.com (o padrão) ou, em teste, http://127.0.0.1:<porta>.
  * A chave não vai a argumento, saída, erro nem banco.
@@ -23,7 +26,7 @@ import { nomeDoArquivo } from '../../premio/certificado-dados'
 import { idDaEdicao, pdfDoCertificado } from '../../premio/edicoes'
 import {
   chaveDeIdempotencia, COTA_DIARIA, enviarOficiais, enviarProva, filaDeEnvio, LIMITE_PADRAO, montarMensagem, planejar, repetivel, resolverIncerto,
-  type Contexto, type Gabinete, type Plano, type Provedor, type Situacao,
+  type Contexto, type Gabinete, type Plano, type Provedor, type Remessa, type Situacao,
 } from '../../premio/envio'
 import { abrirRankings, type BancoRankings } from '../../rankings/banco'
 import { agora, legislatura, legislaturaCorrente } from '../../services/legislatura'
@@ -71,9 +74,12 @@ export function tamanhoDosPdfs(db: BancoRankings, edicaoId: string): (codigo: st
   return (codigo) => mapa.get(codigo) ?? 0
 }
 
+const TITULO_DO_PODIO = 'remessa do pódio: só os certificados de segundo e terceiro lugar do Grande Prêmio'
+
 /** O que se lê antes de enviar: cada gabinete, os anexos, quem fica de fora e o número a confirmar. */
 export function textoDaLista(plano: Plano, instante: number, tamanho: (codigo: string) => number = () => 0): string {
-  const { edicao: e, gabinetes } = plano
+  const { edicao: e, gabinetes, remessa } = plano
+  const opcao = remessa === 'podio' ? ' --remessa=podio' : ''
   const em = (s: Situacao) => gabinetes.filter((g) => g.situacao === s)
   const anexos = (g: Gabinete) =>
     `${plural(g.certificados.length, 'anexo', 'anexos')}, ${kB(g.certificados.reduce((s, c) => s + tamanho(c.codigo), 0))}: `
@@ -87,14 +93,15 @@ export function textoDaLista(plano: Plano, instante: number, tamanho: (codigo: s
   if (e.status !== 'divulgada') {
     fim.push(`A edição está ${e.status}: o e-mail só sai depois de divulgada.`)
   } else {
-    if (pendentes > 0) fim.push(`Envio oficial (${plural(pendentes, 'pendente', 'pendentes')}): premio-envio enviar --confirmar=${pendentes}`)
+    if (pendentes > 0) fim.push(`Envio oficial (${plural(pendentes, 'pendente', 'pendentes')}): premio-envio enviar${opcao} --confirmar=${pendentes}`)
     else fim.push('Nenhum gabinete pendente.')
-    if (repetiveis > 0) fim.push(`Incluindo ${plural(repetiveis, 'incerto repetível', 'incertos repetíveis')}: premio-envio enviar --repetir-incertos --confirmar=${pendentes + repetiveis}`)
+    if (repetiveis > 0) fim.push(`Incluindo ${plural(repetiveis, 'incerto repetível', 'incertos repetíveis')}: premio-envio enviar${opcao} --repetir-incertos --confirmar=${pendentes + repetiveis}`)
     if (incertos.length > repetiveis) fim.push(`${plural(incertos.length - repetiveis, 'incerto', 'incertos')} fora da janela de repetição (de 2 minutos a 23 horas depois do pedido): confira no painel do provedor e feche com "resolver".`)
   }
   fim.push(`Cota do provedor: ${COTA_DIARIA} e-mails por dia, somados aos do outro projeto do domínio. Cada execução envia até ${LIMITE_PADRAO}; mude com --limite=N.`)
   return [
     `${e.titulo} (${e.id}): ${e.status}`,
+    ...(remessa === 'podio' ? [TITULO_DO_PODIO] : []),
     `${plural(gabinetes.reduce((s, g) => s + g.certificados.length, 0), 'certificado válido', 'certificados válidos')} de ${plural(gabinetes.length, 'premiado', 'premiados')}`,
     '',
     ...bloco('A enviar', em('pendente'), (g) => [
@@ -119,6 +126,7 @@ export function textoDoEstado(plano: Plano): string {
   const incertos = envios.filter((x) => x.tipo === 'oficial' && x.status === 'enviando')
   return [
     `${e.titulo} (${e.id}): ${e.status}`,
+    ...(plano.remessa === 'podio' ? [TITULO_DO_PODIO] : []),
     `enviados: ${n('enviado')}; pendentes: ${n('pendente')}; incertos: ${n('incerto')}; sem endereço oficial: ${n('sem-endereco')}`,
     `tentativas oficiais que falharam: ${falhas.length}; provas: ${provas.filter((x) => x.status === 'aceito').length} aceitas de ${provas.length}`,
     ...falhas.map((x) => `  falhou   ${x.iniciadoEm}  ${nome(x.deputadoId)}: ${x.erro}`),
@@ -130,7 +138,7 @@ export function textoDoEstado(plano: Plano): string {
 /** Grava o e-mail de um premiado em arquivos, para revisão: cabeçalho, HTML, texto e anexos. Devolve os nomes gravados. */
 export function gravarPrevia(rankings: BancoRankings, plano: Plano, deputadoId: number, pasta: string, o: { prova?: boolean } = {}): string[] {
   const g = plano.gabinetes.find((x) => x.deputadoId === deputadoId)
-  if (!g) throw new Error(`o deputado ${deputadoId} não tem certificado válido na edição ${plano.edicao.id}`)
+  if (!g) throw new Error(`o deputado ${deputadoId} não tem certificado válido na edição ${plano.edicao.id}, nesta remessa`)
   const m = montarMensagem(rankings, g, g.endereco ?? '', o)
   mkdirSync(pasta, { recursive: true })
   const arquivos: [string, string | Buffer][] = [
@@ -140,7 +148,7 @@ export function gravarPrevia(rankings: BancoRankings, plano: Plano, deputadoId: 
       `Responder a: ${m.resposta}`,
       `Assunto: ${m.email.assunto}`,
       ...Object.entries(m.cabecalhos).map(([k, v]) => `${k}: ${v}`),
-      `Idempotency-Key: ${chaveDeIdempotencia(plano.edicao.id, g.deputadoId)}`,
+      `Idempotency-Key: ${chaveDeIdempotencia(plano.edicao.id, g.deputadoId, plano.remessa)}`,
       `Anexos: ${m.anexos.map((a) => `${a.nome} (${kB(a.pdf.length)})`).join(', ')}`,
       '',
     ].join('\n')],
@@ -187,12 +195,21 @@ function exigido(nome: string): string {
   return v
 }
 
+/** A remessa pedida. Valor errado ou sem o sinal de igual não pode virar, calado, a remessa dos primeiros lugares. */
+function remessaPedida(): Remessa {
+  if (tem('remessa')) throw new Error('informe --remessa=podio, com o sinal de igual')
+  const v = argumento('remessa') ?? 'vencedores'
+  if (v !== 'vencedores' && v !== 'podio') throw new Error(`remessa desconhecida: "${v}" (use vencedores ou podio)`)
+  return v
+}
+
 if (chamadoDireto(import.meta.url)) {
   executar('prêmio-envio', async () => {
     const { raiz, relogio } = ambiente()
     const leg = argumento('legislatura') ? legislatura(Number(argumento('legislatura'))) : legislaturaCorrente(relogio)
     const edicaoId = idDaEdicao(leg)
     const acao = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 'lista'
+    const remessa = remessaPedida()
     if (!ACOES.includes(acao)) throw new Error(`ação desconhecida: "${acao}" (use ${ACOES.join(', ')})`)
     const doRanking = caminhoRankings(raiz)
     const dasFontes = caminhoFontes(raiz, leg.numero)
@@ -206,8 +223,8 @@ if (chamadoDireto(import.meta.url)) {
     // O registro de antes do pedido tem de estar no disco quando o pedido sai.
     if (grava) rankings.pragma('synchronous = FULL')
     const dizer = (linha: string) => console.log(`[prêmio-envio] ${linha}`)
-    const plano = () => planejar(rankings, fontes, edicaoId)
-    const contexto = (): Contexto => ({ rankings, fontes, edicaoId, relogio, provedor: provedor!, dizer })
+    const plano = () => planejar(rankings, fontes, edicaoId, remessa)
+    const contexto = (): Contexto => ({ rankings, fontes, edicaoId, remessa, relogio, provedor: provedor!, dizer })
     try {
       if (acao === 'lista') {
         console.log(textoDaLista(plano(), agora(relogio).getTime(), tamanhoDosPdfs(rankings, edicaoId)))
@@ -223,7 +240,7 @@ if (chamadoDireto(import.meta.url)) {
       } else if (acao === 'resolver') {
         const como = exigido('resultado')
         if (como !== 'aceito' && como !== 'falhou') throw new Error('--resultado é aceito ou falhou')
-        resolverIncerto(rankings, edicaoId, inteiro('deputado'), como, relogio, argumento('provedor-id')?.trim() || null)
+        resolverIncerto(rankings, edicaoId, inteiro('deputado'), como, relogio, argumento('provedor-id')?.trim() || null, remessa)
         console.log(textoDoEstado(plano()))
       } else if (acao === 'prova') {
         const r = await enviarProva(contexto(), inteiro('deputado'), exigido('para'))

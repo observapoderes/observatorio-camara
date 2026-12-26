@@ -1,5 +1,15 @@
 # Mudanças
 
+## 0.7.0 (26/12/2026)
+
+- Prêmio: o segundo e o terceiro lugares do Grande Prêmio também recebem certificado, com o lugar escrito nele. `premio podio` os emite numa edição já aprovada ou divulgada, com código e selo como os demais, sem mudar a apuração nem os certificados existentes; rodar de novo não emite outros.
+- E-mail do prêmio: `premio-envio` ganha `--remessa=podio`, com fila, registro e chave de idempotência próprios. Sem a opção, tudo continua a tratar só dos primeiros lugares. Quem já recebeu a primeira mensagem lê na segunda que ela complementa a anterior.
+- A consulta de certificado mostra o lugar (`lugar` em `/api/premio/certificado/{codigo}`), e a lista de revogados diz de qual lugar é o certificado (`lugar` em `revogados` de `/api/premio`).
+- Site: as páginas do prêmio, da conferência e da privacidade dizem quem recebe certificado e quantas mensagens o gabinete recebe.
+- O banco ganha as colunas `lugar`, em `premio_certificados`, e `remessa`, em `premio_envios`, criadas na primeira abertura em escrita. Certificado emitido e envio registrado não mudam.
+
+Para voltar atrás: API e site voltam à versão anterior como nas outras versões, e ela abre o banco já mudado. Certificado emitido se corrige com `premio revogar`. Com a versão anterior, não envie e-mail do prêmio: ela não distingue as duas remessas.
+
 ## 0.6.2 (26/12/2026)
 
 - Newsletter, envio em lote: remessa com entrega sem certeza não é mais dada como enviada. Edição e boletim ficam em envio, o painel lista as entregas a conferir, inclusive em remessa já fechada, e o envio das 14h termina com erro até alguém conferir no painel do provedor e registrar o resultado com `newsletter resolver`. A entrega é gravada antes do pedido ao provedor, para uma queda do processo não virar segundo e-mail.

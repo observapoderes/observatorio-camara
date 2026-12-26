@@ -76,11 +76,12 @@ export const versaoPorExtenso = (metodologia: string): string => metodologia.rep
 export const caminhoDaConferencia = (codigo: string): string => `${CAMINHO_VERIFICAR}?codigo=${encodeURIComponent(codigo)}`
 
 /**
- * O certificado revogado de uma categoria, ou nulo. A revogação não refaz o resultado: o pódio continua o da apuração e a
- * categoria leva a marca. Resposta sem o campo (API anterior a ele) vale como sem revogação.
+ * O certificado revogado de um lugar da categoria, ou nulo. A revogação não refaz o resultado: o pódio continua o da apuração
+ * e o lugar leva a marca. Resposta sem `revogados` vale como sem revogação, e revogação sem `lugar` é do primeiro (API
+ * anterior aos campos).
  */
-export function revogacaoDaCategoria(revogados: CertificadoRevogado[] | undefined, categoriaId: string): CertificadoRevogado | null {
-  return revogados?.find((r) => r.categoria === categoriaId) ?? null
+export function revogacaoDaCategoria(revogados: CertificadoRevogado[] | undefined, categoriaId: string, lugar = 1): CertificadoRevogado | null {
+  return revogados?.find((r) => r.categoria === categoriaId && (r.lugar ?? 1) === lugar) ?? null
 }
 
 /** "Certificado revogado em 05/01/2027. Motivo: …": a marca em texto, com a data de Brasília e o motivo público. */

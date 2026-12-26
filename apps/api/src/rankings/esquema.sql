@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS premio_certificados (
   edicao_id TEXT NOT NULL REFERENCES premio_edicoes(id),
   categoria_id TEXT NOT NULL,
   deputado_id INTEGER NOT NULL,
+  -- 1 no certificado da categoria; 2 e 3 só no Grande Prêmio. É o `premiado.lugar` de `dados`.
+  lugar INTEGER NOT NULL DEFAULT 1 CHECK (lugar IN (1, 2, 3)),
   pdf_sha256 TEXT NOT NULL,
   emitido_em TEXT NOT NULL,
   revogado_em TEXT,
@@ -83,7 +85,7 @@ CREATE TABLE IF NOT EXISTS premio_certificados (
   pdf BLOB NOT NULL,
   CHECK ((revogado_em IS NULL) = (motivo IS NULL))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_premio_certificado_valido ON premio_certificados(edicao_id, categoria_id) WHERE revogado_em IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_premio_certificado_valido ON premio_certificados(edicao_id, categoria_id, lugar) WHERE revogado_em IS NULL;
 
 -- E-mails aos gabinetes. A linha entra como 'enviando' antes do pedido ao provedor e depois vira 'aceito' ou 'falhou'.
 CREATE TABLE IF NOT EXISTS premio_envios (
@@ -92,11 +94,13 @@ CREATE TABLE IF NOT EXISTS premio_envios (
   deputado_id INTEGER NOT NULL,
   destinatario TEXT NOT NULL,
   tipo TEXT NOT NULL CHECK (tipo IN ('prova', 'oficial')),
+  -- 'vencedores' leva os certificados de primeiro lugar; 'podio', os de segundo e terceiro do Grande Prêmio.
+  remessa TEXT NOT NULL DEFAULT 'vencedores' CHECK (remessa IN ('vencedores', 'podio')),
   status TEXT NOT NULL CHECK (status IN ('enviando', 'aceito', 'falhou')),
   provedor_id TEXT,
   erro TEXT,
   iniciado_em TEXT NOT NULL,
   concluido_em TEXT
 );
--- Um envio oficial por edição e deputado. O 'enviando' também ocupa a vaga: envio sem resposta não se repete sem alguém conferir.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_premio_envio_oficial ON premio_envios(edicao_id, deputado_id) WHERE tipo = 'oficial' AND status IN ('enviando', 'aceito');
+-- Um envio oficial por edição, deputado e remessa. O 'enviando' também ocupa a vaga: envio sem resposta não se repete sem alguém conferir.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_premio_envio_oficial ON premio_envios(edicao_id, deputado_id, remessa) WHERE tipo = 'oficial' AND status IN ('enviando', 'aceito');

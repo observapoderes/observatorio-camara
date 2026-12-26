@@ -6,7 +6,7 @@ import { DIMENSOES } from '../calculo/indice'
 import { CONFIG } from '../config'
 import type { Avaliacao, CategoriaPremio, Dimensao, Premiado } from '../contrato'
 
-/** Lugares do pódio. Só o primeiro recebe o prêmio. */
+/** Lugares do pódio. O primeiro recebe o prêmio; no Grande Prêmio, o segundo e o terceiro também recebem certificado. */
 export const LUGARES = 3
 
 /** Regiões na ordem em que o prêmio as mostra. Cada estado leva a preposição do nome, para a descrição sair em português. */

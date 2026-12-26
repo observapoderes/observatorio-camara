@@ -32,8 +32,8 @@ interface Edicao {
   /** "Fora do exercício em 30/11": a situação é a da data oficial, não a de hoje. */
   marcaFora: string
   caminho: (deputadoId: number) => string | null
-  /** O certificado revogado da categoria, se houver: a marca vai junto do primeiro lugar, e o pódio não muda. */
-  revogacao: (categoriaId: string) => CertificadoRevogado | null
+  /** O certificado revogado daquele lugar da categoria, se houver: a marca vai junto do lugar, e o pódio não muda. */
+  revogacao: (categoriaId: string, lugar: number) => CertificadoRevogado | null
 }
 
 function Nome({ p, edicao }: { p: Premiado; edicao: Edicao }) {
@@ -74,7 +74,7 @@ function Revogacao({ r, className }: { r: CertificadoRevogado; className: string
 function Lugar({ p, categoria, edicao }: { p: Premiado; categoria: CategoriaPremio; edicao: Edicao }) {
   const primeiro = p.lugar === 1
   const rotulo = rotuloDoValor(categoria)
-  const revogacao = primeiro ? edicao.revogacao(categoria.id) : null
+  const revogacao = edicao.revogacao(categoria.id, p.lugar)
   return (
     <li className="flex gap-3 border-t border-linha py-3">
       <span className={`num w-6 shrink-0 pt-2.5 text-[14px] leading-5 ${primeiro ? 'font-semibold text-tinta' : 'text-tinta-2'}`}>{p.lugar}º</span>
@@ -171,7 +171,7 @@ export default function Resultado() {
         concorrentes: premio.populacao.concorrentes,
         marcaFora: `Fora do exercício em ${diaEMes(premio.periodo.fim)}`,
         caminho: (id) => caminhoDoPremiado(id, premio.legislatura, legislaturas),
-        revogacao: (id) => revogacaoDaCategoria(premio.revogados, id),
+        revogacao: (id, lugar) => revogacaoDaCategoria(premio.revogados, id, lugar),
       },
     [premio, legislaturas],
   )
@@ -239,7 +239,7 @@ export default function Resultado() {
           <div className="lg:col-span-8">
             <p className="corpo texto-medida">{g.geral?.descricao}</p>
             {vencedor ? (
-              <Vencedor p={vencedor} periodo={periodo} edicao={edicao} revogacao={g.geral ? edicao.revogacao(g.geral.id) : null} />
+              <Vencedor p={vencedor} periodo={periodo} edicao={edicao} revogacao={g.geral ? edicao.revogacao(g.geral.id, vencedor.lugar) : null} />
             ) : (
               <p className="corpo mt-4 text-tinta-2">Sem concorrente nesta edição.</p>
             )}
@@ -251,8 +251,8 @@ export default function Resultado() {
               </ol>
             )}
             <p className="ressalva mt-6 max-w-texto">
-              O certificado é emitido só para o primeiro lugar de cada categoria e enviado ao e-mail institucional do gabinete. Quem não tem endereço
-              publicado pela Câmara pode pedir o arquivo pelo{' '}
+              O certificado é emitido para o primeiro lugar de cada categoria e, no Grande Prêmio, também para o segundo e o terceiro.
+              Ele vai ao e-mail institucional do gabinete. Quem não tem endereço publicado pela Câmara pode pedir o arquivo pelo{' '}
               <Link href="/contato/" prefetch={false} className="ligacao">
                 contato
               </Link>

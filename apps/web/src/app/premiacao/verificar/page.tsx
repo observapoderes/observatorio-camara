@@ -33,8 +33,8 @@ export default function VerificarPage() {
             preenchido.
           </li>
           <li>
-            O certificado é emitido só para o primeiro lugar de cada categoria e enviado ao e-mail institucional do gabinete. Quem não tem endereço
-            publicado pela Câmara pode pedir o arquivo pelo{' '}
+            O certificado é emitido para o primeiro lugar de cada categoria e, no Grande Prêmio, também para o segundo e o terceiro.
+            Ele vai ao e-mail institucional do gabinete. Quem não tem endereço publicado pela Câmara pode pedir o arquivo pelo{' '}
             <Link href="/contato/" prefetch={false} className="ligacao">
               contato
             </Link>

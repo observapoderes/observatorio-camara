@@ -207,7 +207,7 @@ export interface CategoriaPremio {
   /** UF, sigla da região ou chave da dimensão; nulo na categoria geral. */
   recorte: string | null
   concorrentes: number
-  /** Até três lugares; o primeiro é quem recebe o prêmio. */
+  /** Até três lugares; o primeiro é quem recebe o prêmio. No Grande Prêmio, o segundo e o terceiro também recebem certificado. */
   podio: Premiado[]
 }
 
@@ -226,7 +226,7 @@ export interface RespostaPremio extends Pick<Envelope, 'legislatura'> {
   populacao: { avaliados: number; referencia: number; concorrentes: number }
   categorias: CategoriaPremio[]
   /**
-   * Certificados revogados depois da divulgação, um por categoria atingida; vazio quando não há. A revogação não refaz
+   * Certificados revogados depois da divulgação; vazio quando não há. No Grande Prêmio, `lugar` diz de qual. A revogação não refaz
    * o resultado: o pódio continua o da apuração, e a página marca a categoria com a data e o motivo. Fica fora do SHA-256.
    */
   revogados: CertificadoRevogado[]
@@ -235,6 +235,8 @@ export interface RespostaPremio extends Pick<Envelope, 'legislatura'> {
 export interface CertificadoRevogado {
   /** O `id` da categoria. */
   categoria: string
+  /** 1, 2 ou 3; ausente em resposta de API anterior ao campo, quando só o primeiro lugar tinha certificado. */
+  lugar?: number
   codigo: string
   revogadoEm: string
   /** Texto público, escrito por quem revogou. */
@@ -254,6 +256,8 @@ export interface RespostaCertificado {
   /** `sha256` é o da apuração da edição, o mesmo de /api/premio; ausente em resposta de API anterior ao campo. */
   edicao: { id: string; titulo: string; periodo: { inicio: string; fim: string }; sha256?: string }
   categoria: { id: string; titulo: string }
+  /** 1, 2 ou 3; ausente em resposta de API anterior ao campo. O segundo e o terceiro só existem no Grande Prêmio. */
+  lugar?: number
   premiado: { deputadoId: number; nome: string; partido: string; uf: string }
   valor: number
   emitidoEm: string

@@ -71,12 +71,12 @@ export default async function PremiacaoPage() {
             É permitido: o mesmo deputado pode ficar em primeiro em mais de uma categoria.
           </Dado>
           <Dado termo="Certificado" emLinha>
-            O certificado é emitido só para o primeiro lugar de cada categoria, em PDF, com um código que qualquer pessoa confere, e enviado ao
-            e-mail institucional do gabinete. Quem não tem endereço publicado pela Câmara pode pedir o arquivo pelo{' '}
+            O certificado é emitido para o primeiro lugar de cada categoria e, no Grande Prêmio, também para o segundo e o terceiro.
+            Sai em PDF, com um código que qualquer pessoa confere, e é enviado ao e-mail institucional do gabinete. Quem não tem endereço publicado pela Câmara pode pedir o arquivo pelo{' '}
             <Link href="/contato/" prefetch={false} className="ligacao">
               contato
             </Link>
-            . O segundo e o terceiro lugares aparecem para mostrar a ordem.
+            . Nas outras categorias, o segundo e o terceiro lugares aparecem para mostrar a ordem.
           </Dado>
         </dl>
       </Secao>

@@ -89,6 +89,17 @@ export function tratamentoForaDoExercicio(
   return de === ate ? `Deputad${a} em ${de}` : `Deputad${a} entre ${de} e ${ate}`
 }
 
+/** O lugar que o certificado atesta. Os de primeiro lugar não gravam o campo. */
+export const lugarDoCertificado = (d: DadosCertificado): 1 | 2 | 3 => d.premiado.lugar ?? 1
+
+const ORDINAIS = { 1: 'primeiro', 2: 'segundo', 3: 'terceiro' } as const
+/** "segundo", para "segundo lugar". */
+export const lugarPorExtenso = (d: DadosCertificado): string => ORDINAIS[lugarDoCertificado(d)]
+
+/** "Grande Prêmio, 2º lugar"; no primeiro lugar, só o título da categoria. */
+export const categoriaComLugar = (d: DadosCertificado): string =>
+  d.premiado.lugar ? `${d.categoria.titulo}, ${d.premiado.lugar}º lugar` : d.categoria.titulo
+
 const VERIFICAR = `${SITE_OFICIAL}/premiacao/verificar/`
 
 /** Onde se confere um certificado. O endereço é fixo no código: certificado emitido não segue a configuração do ambiente. */
@@ -97,7 +108,7 @@ export const enderecoDeVerificacao = (codigo: string) => `${VERIFICAR}?codigo=${
 const semAcento = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
-/** "certificado-premio-camara-57-destaque-acre-fulana-de-tal.pdf" */
+/** "certificado-premio-camara-57-destaque-acre-fulana-de-tal.pdf"; no segundo lugar, "...-grande-premio-2-lugar-fulana-de-tal.pdf" */
 export const nomeDoArquivo = (d: DadosCertificado) =>
-  ['certificado-premio-camara', semAcento(String(d.edicao.legislatura)), semAcento(d.categoria.titulo), semAcento(d.premiado.nome)]
+  ['certificado-premio-camara', semAcento(String(d.edicao.legislatura)), semAcento(d.categoria.titulo), d.premiado.lugar ? `${d.premiado.lugar}-lugar` : '', semAcento(d.premiado.nome)]
     .filter(Boolean).join('-') + '.pdf'

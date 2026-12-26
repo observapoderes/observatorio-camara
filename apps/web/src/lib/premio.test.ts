@@ -68,6 +68,10 @@ test('a categoria com certificado revogado leva a marca com a data e o motivo; s
   assert.equal(revogacaoDaCategoria([], 'dimensao-cota'), null)
   assert.equal(revogacaoDaCategoria(undefined, 'dimensao-cota'), null, 'resposta de API anterior ao campo')
   assert.equal(revogacaoDaCategoria(revogados, 'geral'), null, 'só a categoria atingida leva a marca')
+  assert.equal(revogacaoDaCategoria(revogados, 'dimensao-cota', 2), null, 'revogação sem lugar é do primeiro')
+  const segundo = { ...revogados[0], categoria: 'geral', lugar: 2 }
+  assert.equal(revogacaoDaCategoria([segundo], 'geral'), null, 'a revogação do segundo lugar não marca o primeiro')
+  assert.equal(revogacaoDaCategoria([segundo], 'geral', 2), segundo)
   const r = revogacaoDaCategoria(revogados, 'dimensao-cota')
   assert.equal(r?.codigo, 'OC57-7T3X5B1N')
   assert.equal(textoDaRevogacao(r!), 'Certificado revogado em 05/01/2027. Motivo: Nome da categoria grafado com erro.')

@@ -9,6 +9,30 @@ export type BancoRankings = Database.Database
 
 const ESQUEMA = join(dirname(fileURLToPath(import.meta.url)), 'esquema.sql')
 
+/**
+ * Coluna que o esquema anterior não criava, em tabela que já existe, com o índice único que passou a contá-la. O índice
+ * antigo sai aqui e o esquema, rodado em seguida, cria o novo com o mesmo nome: a versão anterior do código, que só pede
+ * "crie se não existir", continua a abrir o banco. As linhas ficam como estavam, com o valor padrão da coluna.
+ */
+const COLUNAS_NOVAS = [
+  { tabela: 'premio_certificados', coluna: 'lugar', tipo: 'INTEGER NOT NULL DEFAULT 1 CHECK (lugar IN (1, 2, 3))', indice: 'idx_premio_certificado_valido' },
+  { tabela: 'premio_envios', coluna: 'remessa', tipo: `TEXT NOT NULL DEFAULT 'vencedores' CHECK (remessa IN ('vencedores', 'podio'))`, indice: 'idx_premio_envio_oficial' },
+]
+
+function completarEsquema(db: BancoRankings): void {
+  const faltam = () => COLUNAS_NOVAS.filter((c) => {
+    const colunas = db.prepare(`SELECT name FROM pragma_table_info(?)`).pluck().all(c.tabela) as string[]
+    return colunas.length > 0 && !colunas.includes(c.coluna)
+  })
+  const esquema = readFileSync(ESQUEMA, 'utf8')
+  if (faltam().length === 0) { db.exec(esquema); return }
+  // Numa transação só: quem abrir ao mesmo tempo vê o banco de antes ou o completo, nunca sem o índice.
+  db.transaction(() => {
+    for (const c of faltam()) db.exec(`ALTER TABLE ${c.tabela} ADD COLUMN ${c.coluna} ${c.tipo}; DROP INDEX IF EXISTS ${c.indice}`)
+    db.exec(esquema)
+  }).immediate()
+}
+
 /** Abre e completa o esquema. Vale para a API e para os jobs: o código nunca roda sobre banco sem tabela. */
 export function abrirRankings(caminho: string, opcoes: { somenteLeitura?: boolean } = {}): BancoRankings {
   if (opcoes.somenteLeitura) {
@@ -22,7 +46,7 @@ export function abrirRankings(caminho: string, opcoes: { somenteLeitura?: boolea
   db.pragma('synchronous = NORMAL')
   db.pragma('busy_timeout = 10000')
   db.pragma('foreign_keys = ON')
-  db.exec(readFileSync(ESQUEMA, 'utf8'))
+  completarEsquema(db)
   // Coluna que o esquema anterior não criava: CREATE TABLE IF NOT EXISTS não muda tabela que já existe.
   if (!db.prepare(`SELECT 1 FROM pragma_table_info('premio_certificados') WHERE name = 'selo'`).get()) db.exec(`ALTER TABLE premio_certificados ADD COLUMN selo TEXT`)
   return db

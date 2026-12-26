@@ -6,13 +6,13 @@ import { randomBytes, createHash } from 'node:crypto'
 import type { EtapaPelaTramitacao } from '../calculo/etapas'
 import { VERSAO } from '../calculo/indice'
 import { CONFIG } from '../config'
-import type { Avaliacao, CategoriaPremio, CertificadoRevogado, RespostaCertificado, RespostaPremio } from '../contrato'
+import type { Avaliacao, CategoriaPremio, CertificadoRevogado, Premiado, RespostaCertificado, RespostaPremio } from '../contrato'
 import type { BancoFontes } from '../fontes/banco'
 import { sha256, type BancoRankings } from '../rankings/banco'
 import { FONTES_EXIGIDAS, montarRanking, type OpcoesCalculo } from '../rankings/calcular'
 import { agora, dataOficialDoPremio, diaBrasilia, hojeBrasilia, reguaVigente, type Legislatura, type Relogio } from '../services/legislatura'
 import type { RegistroSituacao } from '../calculo/exercicio'
-import { linhaDeCargo, tratamentoForaDoExercicio } from './certificado-dados'
+import { linhaDeCargo, lugarDoCertificado, tratamentoForaDoExercicio } from './certificado-dados'
 import { conferirSelo, selar } from './selo'
 import { apurar } from './regras'
 import type { DadosCertificado } from './tipos'
@@ -161,16 +161,22 @@ export function normalizarCodigo(bruto: string): string | null {
   return sorteado.includes('U') ? null : `OC${m[1]}-${sorteado}`
 }
 
-/** O que cada certificado da edição mostra: um por categoria com vencedor, na ordem das categorias. `fontes` só é lido. */
-function dadosDosCertificados(e: Edicao, fontes: BancoFontes, emitidoEm: string, codigo: () => string): DadosCertificado[] {
+type Concessao = { categoria: CategoriaPremio; premiado: Premiado }
+/** Os primeiros lugares, um por categoria com vencedor, na ordem das categorias. */
+const vencedores = (e: Edicao): Concessao[] => e.categorias.flatMap((categoria) => categoria.podio.slice(0, 1).map((premiado) => ({ categoria, premiado })))
+/** O segundo e o terceiro lugares do Grande Prêmio. As outras categorias só têm certificado de primeiro lugar. */
+const podioDoGrandePremio = (e: Edicao): Concessao[] =>
+  e.categorias.filter((c) => c.eixo === 'geral').flatMap((categoria) => categoria.podio.slice(1).map((premiado) => ({ categoria, premiado })))
+
+/** O que cada certificado mostra. `fontes` só é lido. */
+function dadosDosCertificados(e: Edicao, concessoes: Concessao[], fontes: BancoFontes, emitidoEm: string, codigo: () => string): DadosCertificado[] {
   const naFonte = fontes.prepare(`SELECT sexo FROM deputados WHERE id = ?`)
   const situacoes = fontes.prepare(`SELECT data_hora, situacao FROM historico WHERE deputado_id = ? ORDER BY rowid`)
   const todos: DadosCertificado[] = []
-  for (const { podio: [vencedor], ...c } of e.categorias) {
-    if (!vencedor) continue
-    // Vencedor que o banco não traz é sinal de banco errado: melhor parar do que emitir a linha sem gênero para todos.
+  for (const { categoria: c, premiado: vencedor } of concessoes) {
+    // Premiado que o banco não traz é sinal de banco errado: melhor parar do que emitir a linha sem gênero para todos.
     const deputado = naFonte.get(vencedor.deputadoId) as { sexo: string | null } | undefined
-    if (!deputado) throw new Error(`o banco das fontes não traz o deputado ${vencedor.deputadoId}, vencedor de ${c.titulo}: nada foi emitido`)
+    if (!deputado) throw new Error(`o banco das fontes não traz o deputado ${vencedor.deputadoId}, ${vencedor.lugar}º lugar em ${c.titulo}: nada foi emitido`)
     const tratamento = vencedor.emExercicio ? null
       : tratamentoForaDoExercicio(situacoes.all(vencedor.deputadoId) as RegistroSituacao[], { sexo: deputado.sexo, periodo: e.periodo })
     todos.push({
@@ -180,6 +186,8 @@ function dadosDosCertificados(e: Edicao, fontes: BancoFontes, emitidoEm: string,
       premiado: {
         deputadoId: vencedor.deputadoId, nome: vencedor.nome, partido: vencedor.partido, uf: vencedor.uf,
         meses: vencedor.meses, nota: vencedor.nota, valor: vencedor.valor,
+        // O primeiro lugar não leva o campo: certificado já emitido continua com os mesmos dados.
+        ...(vencedor.lugar === 2 || vencedor.lugar === 3 ? { lugar: vencedor.lugar } : {}),
       },
       cargo: linhaDeCargo({ uf: vencedor.uf, partido: vencedor.partido, legislatura: e.legislatura, emExercicio: vencedor.emExercicio, sexo: deputado.sexo, tratamento }),
       ...(tratamento ? { tratamento } : {}),
@@ -198,7 +206,7 @@ function dadosDosCertificados(e: Edicao, fontes: BancoFontes, emitidoEm: string,
 export function dadosDeMinuta(db: BancoRankings, fontes: BancoFontes, id: string, relogio: Relogio): DadosCertificado[] {
   const e = exigir(db, id, 'apurada', 'gerar minuta para')
   if (hashDaApuracao(e) !== e.sha256) throw new Error(`a apuração gravada da edição ${id} não bate com o SHA-256 dela`)
-  return dadosDosCertificados(e, fontes, agora(relogio).toISOString(), () => codigoDeMinuta(e.legislatura))
+  return dadosDosCertificados(e, vencedores(e), fontes, agora(relogio).toISOString(), () => codigoDeMinuta(e.legislatura))
 }
 
 /**
@@ -213,25 +221,73 @@ export async function aprovar(
   const e = exigir(db, id, 'apurada', 'aprovar')
   if (hashDaApuracao(e) !== e.sha256) throw new Error(`a apuração gravada da edição ${id} não bate com o SHA-256 dela`)
   const emitidoEm = agora(relogio).toISOString()
-  const emitidos: { dados: DadosCertificado; pdf: Buffer }[] = []
-  for (const dados of dadosDosCertificados(e, fontes, emitidoEm, () => novoCodigo(e.legislatura))) {
-    const pdf = await gerar(dados)
-    if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error(`o certificado de ${dados.categoria.titulo} não saiu em PDF`)
-    emitidos.push({ dados, pdf })
-  }
+  const emitidos = await gerarTodos(dadosDosCertificados(e, vencedores(e), fontes, emitidoEm, () => novoCodigo(e.legislatura)), gerar)
   db.transaction(() => {
     // Gerar os PDFs leva tempo: só vale se a apuração ainda for a que eles mostram.
     const r = db.prepare(`UPDATE premio_edicoes SET status = 'aprovada', aprovada_em = ? WHERE id = ? AND status = 'apurada' AND sha256 = ?`).run(emitidoEm, id, e.sha256)
     if (r.changes !== 1) throw new Error(`a edição ${id} mudou durante a emissão: nada foi gravado`)
-    const inserir = db.prepare(`INSERT INTO premio_certificados (codigo, edicao_id, categoria_id, deputado_id, dados, pdf, pdf_sha256, emitido_em, selo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    for (const { dados, pdf } of emitidos) {
-      // O selo é sobre o texto gravado: com o segredo, sai na emissão; sem ele, o certificado fica sem selo.
-      const json = JSON.stringify(dados)
-      const pdfSha256 = createHash('sha256').update(pdf).digest('hex')
-      inserir.run(dados.codigo, id, dados.categoria.id, dados.premiado.deputadoId, json, pdf, pdfSha256, emitidoEm, o.segredo ? selar(o.segredo, { codigo: dados.codigo, pdfSha256, dados: json }) : null)
-    }
+    inserirCertificados(db, emitidos, o.segredo)
   }).immediate()
   return lerEdicao(db, id)!
+}
+
+/**
+ * Emissão complementar: os certificados de segundo e terceiro lugar do Grande Prêmio de uma edição já aprovada ou
+ * divulgada. Só acrescenta: a apuração, os certificados de primeiro lugar e os selos deles ficam como estão. Lugar que já
+ * tem certificado, mesmo revogado, não ganha outro, então rodar de novo não emite nada. Devolve os emitidos agora.
+ *
+ * Com selo na edição, exige o segredo dela: a consulta pública responderia "adulterado" para o certificado novo sem selo.
+ */
+export async function emitirPodio(
+  db: BancoRankings, fontes: BancoFontes, id: string, relogio: Relogio, gerar: GerarCertificado, o: { segredo?: string | null } = {},
+): Promise<Certificado[]> {
+  const e = lerEdicao(db, id)
+  if (!e) throw new Error(`a edição ${id} não foi apurada`)
+  if (e.status === 'apurada') throw new Error(`a edição ${id} está apurada: os certificados de segundo e terceiro lugar saem depois da aprovação`)
+  if (hashDaApuracao(e) !== e.sha256) throw new Error(`a apuração gravada da edição ${id} não bate com o SHA-256 dela`)
+  if (o.segredo) {
+    const { divergem } = estadoDoSelo(db, id, o.segredo)
+    if (divergem.length > 0) throw new Error(`o selo de ${divergem.join(', ')} não confere com o segredo em uso: nada foi emitido`)
+  } else if (linhasDoSelo(db, 'edicao_id', id).some((l) => l.selo)) {
+    throw new Error(`os certificados da edição ${id} têm selo de integridade e o segredo não foi informado: nada foi emitido`)
+  }
+  const temCertificado = db.prepare(`SELECT 1 FROM premio_certificados WHERE edicao_id = ? AND categoria_id = ? AND lugar = ?`)
+  const falta = (c: Concessao) => temCertificado.get(id, c.categoria.id, c.premiado.lugar) === undefined
+  const emitidoEm = agora(relogio).toISOString()
+  const emitidos = await gerarTodos(dadosDosCertificados(e, podioDoGrandePremio(e).filter(falta), fontes, emitidoEm, () => novoCodigo(e.legislatura)), gerar)
+  db.transaction(() => {
+    // Gerar os PDFs leva tempo: outro comando pode ter emitido os mesmos lugares nesse meio.
+    if (emitidos.some(({ dados }) => temCertificado.get(id, dados.categoria.id, lugarDoCertificado(dados)) !== undefined)) {
+      throw new Error(`os certificados da edição ${id} mudaram durante a emissão: nada foi gravado`)
+    }
+    inserirCertificados(db, emitidos, o.segredo)
+  }).immediate()
+  return emitidos.map(({ dados }) => lerCertificado(db, dados.codigo)!)
+}
+
+interface Emitido { dados: DadosCertificado; pdf: Buffer }
+
+async function gerarTodos(todos: DadosCertificado[], gerar: GerarCertificado): Promise<Emitido[]> {
+  const emitidos: Emitido[] = []
+  for (const dados of todos) {
+    const pdf = await gerar(dados)
+    if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error(`o certificado de ${dados.categoria.titulo} não saiu em PDF`)
+    emitidos.push({ dados, pdf })
+  }
+  return emitidos
+}
+
+/** Dentro da transação de quem emite. */
+function inserirCertificados(db: BancoRankings, emitidos: Emitido[], segredo: string | null | undefined): void {
+  const inserir = db.prepare(
+    `INSERT INTO premio_certificados (codigo, edicao_id, categoria_id, deputado_id, lugar, dados, pdf, pdf_sha256, emitido_em, selo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  for (const { dados, pdf } of emitidos) {
+    // O selo é sobre o texto gravado: com o segredo, sai na emissão; sem ele, o certificado fica sem selo.
+    const json = JSON.stringify(dados)
+    const pdfSha256 = createHash('sha256').update(pdf).digest('hex')
+    inserir.run(dados.codigo, dados.edicao.id, dados.categoria.id, dados.premiado.deputadoId, lugarDoCertificado(dados), json, pdf, pdfSha256, dados.emitidoEm,
+      segredo ? selar(segredo, { codigo: dados.codigo, pdfSha256, dados: json }) : null)
+  }
 }
 
 /** Põe o resultado e a consulta de certificados no ar. */
@@ -257,7 +313,7 @@ const paraCertificado = (r: LinhaCertificado): Certificado => ({
   emitidoEm: r.emitido_em, revogadoEm: r.revogado_em, motivo: r.motivo,
 })
 
-/** Certificados da edição, na ordem da emissão, que é a das categorias. O PDF fica de fora: vem de `pdfDoCertificado`, um a um. */
+/** Certificados da edição, na ordem da emissão: os das categorias e, depois, os do pódio do Grande Prêmio, se emitidos. O PDF fica de fora: vem de `pdfDoCertificado`, um a um. */
 export const certificadosDaEdicao = (db: BancoRankings, id: string): Certificado[] =>
   (db.prepare(`SELECT ${COLUNAS} FROM premio_certificados WHERE edicao_id = ? ORDER BY rowid`).all(id) as LinhaCertificado[]).map(paraCertificado)
 
@@ -326,7 +382,7 @@ export function premioDivulgado(db: BancoRankings, legislatura: number): Respost
     mesesMinReferencia: e.mesesMinReferencia, mesesMinPremio: e.mesesMinPremio, populacao: e.populacao, categorias: e.categorias,
     // Na ordem das categorias. Fica fora do SHA-256: revogar não refaz a apuração.
     revogados: db.prepare(
-      `SELECT categoria_id AS categoria, codigo, revogado_em AS revogadoEm, motivo FROM premio_certificados
+      `SELECT categoria_id AS categoria, lugar, codigo, revogado_em AS revogadoEm, motivo FROM premio_certificados
        WHERE edicao_id = ? AND revogado_em IS NOT NULL ORDER BY rowid`,
     ).all(e.id) as CertificadoRevogado[],
   }
@@ -344,6 +400,7 @@ export function certificadoDivulgado(db: BancoRankings, bruto: string, segredo?:
     codigo: c.codigo, situacao: !integro ? 'adulterado' : c.revogadoEm ? 'revogado' : 'valido', revogadoEm: c.revogadoEm, motivo: c.motivo,
     edicao: { id: edicao.id, titulo: edicao.titulo, periodo: edicao.periodo, sha256: e.sha256 },
     categoria: { id: categoria.id, titulo: categoria.titulo },
+    lugar: lugarDoCertificado(c.dados),
     premiado: { deputadoId: premiado.deputadoId, nome: premiado.nome, partido: premiado.partido, uf: premiado.uf },
     valor: premiado.valor, emitidoEm: c.emitidoEm, pdfSha256: c.pdfSha256,
   }

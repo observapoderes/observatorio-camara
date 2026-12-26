@@ -69,6 +69,11 @@ function Certificado({ c, caminho }: { c: RespostaCertificado; caminho: string |
         <Dado termo="Categoria" emLinha>
           {c.categoria.titulo}
         </Dado>
+        {c.lugar && (
+          <Dado termo="Lugar" emLinha>
+            {c.lugar}º lugar
+          </Dado>
+        )}
         <Dado termo="Premiado" emLinha>
           {caminho ? (
             <Link href={caminho} prefetch={false} className="ligacao">
