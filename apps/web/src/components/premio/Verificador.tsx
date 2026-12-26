@@ -25,8 +25,29 @@ type Consulta =
   | { tipo: 'ausente'; codigo: string }
   | { tipo: 'ok'; certificado: RespostaCertificado }
 
-/** O que a consulta devolve de um certificado divulgado: situação em palavras, ficha e o SHA-256 do PDF. */
+/** Registro que não confere com o selo de integridade: só o aviso. A ficha não aparece porque nenhum dado dela merece confiança. */
+function Adulterado({ codigo }: { codigo: string }) {
+  return (
+    <div className="secao !mt-0">
+      <h2 className="titulo-secao mt-2">Registro adulterado</h2>
+      <p className="corpo texto-medida mt-3">
+        {`O registro do código ${codigo} não confere com o selo de integridade gravado na emissão. Não considere este certificado.`}
+      </p>
+      <p className="ressalva mt-6 max-w-texto">
+        Os dados do registro não são mostrados aqui, porque não há como saber qual deles foi alterado. O resultado da edição, com os premiados de cada
+        categoria, continua na{' '}
+        <Link href="/premiacao/" prefetch={false} className="ligacao">
+          página do prêmio
+        </Link>
+        .
+      </p>
+    </div>
+  )
+}
+
+/** O que a consulta devolve de um certificado divulgado: situação em palavras, ficha, o SHA-256 do PDF e o da apuração da edição. */
 function Certificado({ c, caminho }: { c: RespostaCertificado; caminho: string | null }) {
+  if (c.situacao === 'adulterado') return <Adulterado codigo={c.codigo} />
   const revogado = c.situacao === 'revogado'
   return (
     <div className="secao !mt-0">
@@ -72,11 +93,17 @@ function Certificado({ c, caminho }: { c: RespostaCertificado; caminho: string |
         <Dado termo="SHA-256 do PDF" emLinha>
           <Hash valor={c.pdfSha256} />
         </Dado>
+        {c.edicao.sha256 && (
+          <Dado termo="SHA-256 da apuração" emLinha>
+            <Hash valor={c.edicao.sha256} />
+          </Dado>
+        )}
       </dl>
       <p className="ressalva mt-6 max-w-texto">
-        Para comparar com o arquivo recebido, calcule o SHA-256 do PDF e veja se os 64 caracteres são iguais aos desta página:{' '}
+        Para comparar com o arquivo recebido, calcule o SHA-256 do PDF e veja se os 64 caracteres são iguais aos da linha SHA-256 do PDF:{' '}
         <Cod>sha256sum certificado.pdf</Cod> no Linux, <Cod>shasum -a 256 certificado.pdf</Cod> no macOS e <Cod>Get-FileHash certificado.pdf</Cod> no
         PowerShell do Windows. Um caractere diferente indica que o arquivo não é o que foi emitido.
+        {c.edicao.sha256 && ' O SHA-256 da apuração identifica o resultado da edição e é o mesmo publicado na página do prêmio.'}
       </p>
     </div>
   )

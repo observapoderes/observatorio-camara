@@ -13,6 +13,7 @@ import { FONTES_EXIGIDAS, montarRanking, type OpcoesCalculo } from '../rankings/
 import { agora, dataOficialDoPremio, diaBrasilia, hojeBrasilia, reguaVigente, type Legislatura, type Relogio } from '../services/legislatura'
 import type { RegistroSituacao } from '../calculo/exercicio'
 import { linhaDeCargo, tratamentoForaDoExercicio } from './certificado-dados'
+import { conferirSelo, selar } from './selo'
 import { apurar } from './regras'
 import type { DadosCertificado } from './tipos'
 
@@ -142,8 +143,15 @@ export function apurarEGravar(
 const ALFABETO = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 /** `OC57-` e 8 caracteres sorteados (40 bits). O alfabeto tem 32 letras, então os 5 bits de cada byte não criam viés. */
-export const novoCodigo = (legislatura: number): string =>
-  `OC${legislatura}-${Array.from(randomBytes(8), (b) => ALFABETO[b & 31]).join('')}`
+export function novoCodigo(legislatura: number): string {
+  for (;;) {
+    const codigo = `OC${legislatura}-${Array.from(randomBytes(8), (b) => ALFABETO[b & 31]).join('')}`
+    if (codigo !== codigoDeMinuta(legislatura)) return codigo
+  }
+}
+
+/** `OC57-00000000`: o código das minutas. Nenhum certificado emitido o recebe, e a consulta não o encontra. */
+export const codigoDeMinuta = (legislatura: number): string => `OC${legislatura}-00000000`
 
 /** O código como a pessoa digitou, na forma gravada: caixa, espaços e hífens não importam; O vale 0; I e L valem 1. Nulo se não for código. */
 export function normalizarCodigo(bruto: string): string | null {
@@ -153,19 +161,11 @@ export function normalizarCodigo(bruto: string): string | null {
   return sorteado.includes('U') ? null : `OC${m[1]}-${sorteado}`
 }
 
-/**
- * Aprova a edição e emite um certificado por categoria, para o primeiro lugar. Se um PDF falhar, nada é gravado.
- * `fontes` só é lido: dele sai o `sexo` de cada vencedor, campo oficial da Câmara, para a linha de cargo do certificado, e o
- * histórico de situação de quem não estava em exercício na data oficial, para o tratamento.
- * O campo não entra na apuração nem em resposta pública: o que fica gravado é a linha pronta.
- */
-export async function aprovar(db: BancoRankings, fontes: BancoFontes, id: string, relogio: Relogio, gerar: GerarCertificado): Promise<Edicao> {
-  const e = exigir(db, id, 'apurada', 'aprovar')
-  if (hashDaApuracao(e) !== e.sha256) throw new Error(`a apuração gravada da edição ${id} não bate com o SHA-256 dela`)
-  const emitidoEm = agora(relogio).toISOString()
+/** O que cada certificado da edição mostra: um por categoria com vencedor, na ordem das categorias. `fontes` só é lido. */
+function dadosDosCertificados(e: Edicao, fontes: BancoFontes, emitidoEm: string, codigo: () => string): DadosCertificado[] {
   const naFonte = fontes.prepare(`SELECT sexo FROM deputados WHERE id = ?`)
   const situacoes = fontes.prepare(`SELECT data_hora, situacao FROM historico WHERE deputado_id = ? ORDER BY rowid`)
-  const emitidos: { dados: DadosCertificado; pdf: Buffer }[] = []
+  const todos: DadosCertificado[] = []
   for (const { podio: [vencedor], ...c } of e.categorias) {
     if (!vencedor) continue
     // Vencedor que o banco não traz é sinal de banco errado: melhor parar do que emitir a linha sem gênero para todos.
@@ -173,8 +173,8 @@ export async function aprovar(db: BancoRankings, fontes: BancoFontes, id: string
     if (!deputado) throw new Error(`o banco das fontes não traz o deputado ${vencedor.deputadoId}, vencedor de ${c.titulo}: nada foi emitido`)
     const tratamento = vencedor.emExercicio ? null
       : tratamentoForaDoExercicio(situacoes.all(vencedor.deputadoId) as RegistroSituacao[], { sexo: deputado.sexo, periodo: e.periodo })
-    const dados: DadosCertificado = {
-      codigo: novoCodigo(e.legislatura),
+    todos.push({
+      codigo: codigo(),
       edicao: { id: e.id, legislatura: e.legislatura, titulo: e.titulo, periodo: e.periodo },
       categoria: { id: c.id, eixo: c.eixo, titulo: c.titulo, recorte: c.recorte, concorrentes: c.concorrentes },
       premiado: {
@@ -186,18 +186,49 @@ export async function aprovar(db: BancoRankings, fontes: BancoFontes, id: string
       metodologia: e.metodologia,
       apuracao: e.sha256.slice(0, INICIO_SHA),
       emitidoEm,
-    }
+    })
+  }
+  return todos
+}
+
+/**
+ * Minuta: o que a aprovação gravaria em cada certificado, com o código de zeros, para ver as amostras antes de
+ * aprovar. Nada é gravado e a edição continua apurada.
+ */
+export function dadosDeMinuta(db: BancoRankings, fontes: BancoFontes, id: string, relogio: Relogio): DadosCertificado[] {
+  const e = exigir(db, id, 'apurada', 'gerar minuta para')
+  if (hashDaApuracao(e) !== e.sha256) throw new Error(`a apuração gravada da edição ${id} não bate com o SHA-256 dela`)
+  return dadosDosCertificados(e, fontes, agora(relogio).toISOString(), () => codigoDeMinuta(e.legislatura))
+}
+
+/**
+ * Aprova a edição e emite um certificado por categoria, para o primeiro lugar. Se um PDF falhar, nada é gravado.
+ * `fontes` só é lido: dele sai o `sexo` de cada vencedor, campo oficial da Câmara, para a linha de cargo do certificado, e o
+ * histórico de situação de quem não estava em exercício na data oficial, para o tratamento.
+ * O campo não entra na apuração nem em resposta pública: o que fica gravado é a linha pronta.
+ */
+export async function aprovar(
+  db: BancoRankings, fontes: BancoFontes, id: string, relogio: Relogio, gerar: GerarCertificado, o: { segredo?: string | null } = {},
+): Promise<Edicao> {
+  const e = exigir(db, id, 'apurada', 'aprovar')
+  if (hashDaApuracao(e) !== e.sha256) throw new Error(`a apuração gravada da edição ${id} não bate com o SHA-256 dela`)
+  const emitidoEm = agora(relogio).toISOString()
+  const emitidos: { dados: DadosCertificado; pdf: Buffer }[] = []
+  for (const dados of dadosDosCertificados(e, fontes, emitidoEm, () => novoCodigo(e.legislatura))) {
     const pdf = await gerar(dados)
-    if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error(`o certificado de ${c.titulo} não saiu em PDF`)
+    if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error(`o certificado de ${dados.categoria.titulo} não saiu em PDF`)
     emitidos.push({ dados, pdf })
   }
   db.transaction(() => {
     // Gerar os PDFs leva tempo: só vale se a apuração ainda for a que eles mostram.
     const r = db.prepare(`UPDATE premio_edicoes SET status = 'aprovada', aprovada_em = ? WHERE id = ? AND status = 'apurada' AND sha256 = ?`).run(emitidoEm, id, e.sha256)
     if (r.changes !== 1) throw new Error(`a edição ${id} mudou durante a emissão: nada foi gravado`)
-    const inserir = db.prepare(`INSERT INTO premio_certificados (codigo, edicao_id, categoria_id, deputado_id, dados, pdf, pdf_sha256, emitido_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    const inserir = db.prepare(`INSERT INTO premio_certificados (codigo, edicao_id, categoria_id, deputado_id, dados, pdf, pdf_sha256, emitido_em, selo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     for (const { dados, pdf } of emitidos) {
-      inserir.run(dados.codigo, id, dados.categoria.id, dados.premiado.deputadoId, JSON.stringify(dados), pdf, createHash('sha256').update(pdf).digest('hex'), emitidoEm)
+      // O selo é sobre o texto gravado: com o segredo, sai na emissão; sem ele, o certificado fica sem selo.
+      const json = JSON.stringify(dados)
+      const pdfSha256 = createHash('sha256').update(pdf).digest('hex')
+      inserir.run(dados.codigo, id, dados.categoria.id, dados.premiado.deputadoId, json, pdf, pdfSha256, emitidoEm, o.segredo ? selar(o.segredo, { codigo: dados.codigo, pdfSha256, dados: json }) : null)
     }
   }).immediate()
   return lerEdicao(db, id)!
@@ -252,6 +283,38 @@ export function revogar(db: BancoRankings, bruto: string, motivo: string, relogi
   return lerCertificado(db, c.codigo)!
 }
 
+// ─── Selo de integridade ────────────────────────────────────────────────────
+
+interface LinhaDoSelo { codigo: string; pdfSha256: string; dados: string; selo: string | null }
+/** Código, SHA-256 do PDF, dados como estão gravados e selo. Banco que ainda não ganhou a coluna responde como se ninguém tivesse selo. */
+function linhasDoSelo(db: BancoRankings, coluna: 'codigo' | 'edicao_id', valor: string): LinhaDoSelo[] {
+  const tem = db.prepare(`SELECT 1 FROM pragma_table_info('premio_certificados') WHERE name = 'selo'`).get() !== undefined
+  return db.prepare(`SELECT codigo, pdf_sha256 AS pdfSha256, dados, ${tem ? 'selo' : 'NULL AS selo'} FROM premio_certificados WHERE ${coluna} = ? ORDER BY rowid`).all(valor) as LinhaDoSelo[]
+}
+
+/** O selo nos certificados da edição: quantos são, quantos ainda não têm selo e os códigos dos que não conferem. */
+export function estadoDoSelo(db: BancoRankings, id: string, segredo: string): { total: number; semSelo: number; divergem: string[] } {
+  const linhas = linhasDoSelo(db, 'edicao_id', id)
+  return {
+    total: linhas.length, semSelo: linhas.filter((l) => !l.selo).length,
+    divergem: linhas.filter((l) => l.selo && !conferirSelo(segredo, l, l.selo)).map((l) => l.codigo),
+  }
+}
+
+/**
+ * Sela os certificados da edição emitidos sem selo. Só grava o selo de quem não tem: PDF, código, dados e SHA-256
+ * ficam como estão, e selo que já existe não é refeito, confira ou não. Rodar de novo não muda nada.
+ */
+export function selarCertificados(db: BancoRankings, id: string, segredo: string): { selados: number; conferem: number; divergem: string[] } {
+  let selados = 0
+  const gravar = db.prepare(`UPDATE premio_certificados SET selo = ? WHERE codigo = ? AND selo IS NULL`)
+  db.transaction(() => {
+    for (const l of linhasDoSelo(db, 'edicao_id', id)) if (!l.selo) selados += gravar.run(selar(segredo, l), l.codigo).changes
+  }).immediate()
+  const { total, divergem } = estadoDoSelo(db, id, segredo)
+  return { selados, conferem: total - selados - divergem.length, divergem }
+}
+
 /** O que a API mostra do prêmio da legislatura; nulo enquanto não estiver divulgado. */
 export function premioDivulgado(db: BancoRankings, legislatura: number): RespostaPremio | null {
   const r = db.prepare(`SELECT * FROM premio_edicoes WHERE legislatura = ? AND status = 'divulgada'`).get(legislatura) as LinhaEdicao | undefined
@@ -270,13 +333,16 @@ export function premioDivulgado(db: BancoRankings, legislatura: number): Respost
 }
 
 /** A consulta pública de um código. Certificado de edição não divulgada não existe para quem pergunta. */
-export function certificadoDivulgado(db: BancoRankings, bruto: string): RespostaCertificado | null {
+export function certificadoDivulgado(db: BancoRankings, bruto: string, segredo?: string | null): RespostaCertificado | null {
   const c = lerCertificado(db, bruto)
-  if (!c || lerEdicao(db, c.edicaoId)?.status !== 'divulgada') return null
+  const e = c ? lerEdicao(db, c.edicaoId) : null
+  if (!c || !e || e.status !== 'divulgada') return null
+  // Com o segredo, o registro tem de conferir com o selo; sem ele, a consulta é a de antes do selo.
+  const integro = !segredo || linhasDoSelo(db, 'codigo', c.codigo).every((l) => conferirSelo(segredo, l, l.selo))
   const { edicao, categoria, premiado } = c.dados
   return {
-    codigo: c.codigo, situacao: c.revogadoEm ? 'revogado' : 'valido', revogadoEm: c.revogadoEm, motivo: c.motivo,
-    edicao: { id: edicao.id, titulo: edicao.titulo, periodo: edicao.periodo },
+    codigo: c.codigo, situacao: !integro ? 'adulterado' : c.revogadoEm ? 'revogado' : 'valido', revogadoEm: c.revogadoEm, motivo: c.motivo,
+    edicao: { id: edicao.id, titulo: edicao.titulo, periodo: edicao.periodo, sha256: e.sha256 },
     categoria: { id: categoria.id, titulo: categoria.titulo },
     premiado: { deputadoId: premiado.deputadoId, nome: premiado.nome, partido: premiado.partido, uf: premiado.uf },
     valor: premiado.valor, emitidoEm: c.emitidoEm, pdfSha256: c.pdfSha256,
@@ -285,4 +351,5 @@ export function certificadoDivulgado(db: BancoRankings, bruto: string): Resposta
 
 /** Muda a cada divulgação, recolhimento e revogação: entra na chave das respostas guardadas pela API. Nunca devolve nulo. */
 export const SQL_VERSAO_PREMIO = `(SELECT coalesce(group_concat(id || '@' || divulgada_em), '') FROM premio_edicoes WHERE status = 'divulgada')
-  || '/' || (SELECT count(*) FROM premio_certificados WHERE revogado_em IS NOT NULL)`
+  || '/' || (SELECT count(*) FROM premio_certificados WHERE revogado_em IS NOT NULL)
+  || '/' || (SELECT count(*) FROM premio_certificados WHERE selo IS NOT NULL)`

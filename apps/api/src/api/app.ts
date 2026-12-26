@@ -22,6 +22,8 @@ export interface Contexto {
   fontes: (numero: number) => BancoFontes | null
   relogio: Relogio
   limitePorMinuto?: number
+  /** Segredo do selo de integridade dos certificados; sem ele, a consulta não confere selo. */
+  segredoDoSelo?: string | null
   /** Pedidos por minuto, de todos somados, que podem ir ao banco. */
   limiteGeral?: number
 }
@@ -263,7 +265,7 @@ export function criarApp(ctx: Contexto): Hono {
   app.get('/api/premio/certificado/:codigo', (c) => {
     const codigo = normalizarCodigo(c.req.param('codigo'))
     if (!codigo) throw new Recusa(400, 'Código de certificado inválido.')
-    const certificado = certificadoDivulgado(ctx.rankings, codigo)
+    const certificado = certificadoDivulgado(ctx.rankings, codigo, ctx.segredoDoSelo)
     if (!certificado) throw new Recusa(404, 'Nenhum certificado divulgado tem este código.')
     return c.json(certificado)
   })

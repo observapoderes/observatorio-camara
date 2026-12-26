@@ -1,5 +1,17 @@
 # Mudanças
 
+## 0.5.0 (26/12/2026)
+
+- Selo de integridade do certificado: um HMAC-SHA256 sobre o código, o SHA-256 do PDF e os dados gravados na emissão, com um segredo que fica em arquivo fora do banco (`CERT_SEGREDO_ARQUIVO`, permissão 600). Com o selo ligado, registro mudado no banco sem o segredo deixa de conferir. Sem a variável, emissão e consulta seguem como antes.
+- A consulta de certificado ganha a situação "adulterado": `GET /api/premio/certificado/:codigo` responde `"situacao": "adulterado"` e `/premiacao/verificar/` mostra "Registro adulterado" no lugar da ficha. A consulta passa a mostrar também o SHA-256 da apuração da edição.
+- `premio selar` grava o selo nos certificados emitidos sem ele, sem mudar PDF, código, dados nem a apuração; `premio estado` termina com a situação do selo. A ordem para ligar o selo numa edição já emitida está no guia de operação.
+- `premio minuta` gera, com a edição ainda apurada, um PDF por categoria com os dados que a aprovação gravaria, o código `OC57-00000000` e a marca "MINUTA, SEM VALIDADE", para ler nome, cargo e categoria antes de aprovar. Não grava no banco, e a consulta não encontra o código de zeros.
+- `premio certificado --formato=grafica` gera o certificado para impressão: A4 paisagem com 3 mm de sangria, marcas de corte e cores em CMYK. O arquivo não é PDF/X e as tintas não passaram por prova de cor. `--formato=conferencia` gera uma folha de uso interno com os itens de segurança ampliados e os dois SHA-256. Os dois ficam fora do pacote público de código, como a arte.
+- O banco ganha a coluna `selo` em `premio_certificados`, criada na primeira abertura em escrita. Certificado emitido não muda.
+- A metodologia descreve o tratamento de quem não estava em exercício na data oficial e o selo de integridade.
+
+Para voltar atrás: tire `CERT_SEGREDO_ARQUIVO` do ambiente da API e reinicie-a, e a consulta volta a responder sem selo; os selos gravados ficam no banco e a versão anterior ignora a coluna. API e site voltam à versão anterior como nas outras versões.
+
 ## 0.4.0 (26/12/2026)
 
 - Certificado do prêmio refeito em gravura sobre papel branco, na ideia do certificado do Observatório do Senado. O plenário inteiro ocupa a direita e gira até o raio do estado premiado apontar para o nome; as cadeiras escuras mostram o âmbito do prêmio e a bancada premiada leva a única cor quente da folha. O QR, o código e o endereço de conferência ficam no centro. A coluna de texto diz a nota, o número de concorrentes, o período apurado e a versão da metodologia, e que o prêmio mede atividade registrada, não mérito.

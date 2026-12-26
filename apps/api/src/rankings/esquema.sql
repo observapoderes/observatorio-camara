@@ -76,6 +76,8 @@ CREATE TABLE IF NOT EXISTS premio_certificados (
   emitido_em TEXT NOT NULL,
   revogado_em TEXT,
   motivo TEXT,
+  -- Selo de integridade (src/premio/selo.ts); nulo em certificado emitido sem o segredo.
+  selo TEXT,
   -- DadosCertificado (src/premio/tipos.ts): o que o PDF mostra.
   dados TEXT NOT NULL,
   pdf BLOB NOT NULL,

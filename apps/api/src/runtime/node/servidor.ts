@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { serve } from '@hono/node-server'
 import { criarApp } from '../../api/app'
 import { abrirFontes, caminhoFontes, type BancoFontes } from '../../fontes/banco'
+import { lerSegredoDoSelo } from '../../premio/selo'
 import { abrirRankings } from '../../rankings/banco'
 import { ambiente, caminhoRankings, executar } from './ambiente'
 
@@ -22,7 +23,9 @@ executar('api', () => {
     abertos.set(n, db)
     return db
   }
-  const app = criarApp({ rankings, fontes, relogio })
+  const selo = lerSegredoDoSelo()
+  console.log(`[api] selo de integridade dos certificados: ${selo.segredo ? 'ligado' : `desligado (${selo.aviso})`}`)
+  const app = criarApp({ rankings, fontes, relogio, segredoDoSelo: selo.segredo })
   const port = Number(process.env.PORT ?? 3022)
   const hostname = process.env.HOST ?? '127.0.0.1'
   const servidor = serve({ fetch: app.fetch, port, hostname }, () => console.log(`[api] http://${hostname}:${port}`))

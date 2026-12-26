@@ -244,10 +244,15 @@ export interface CertificadoRevogado {
 /** GET /api/premio/certificado/:codigo */
 export interface RespostaCertificado {
   codigo: string
-  situacao: 'valido' | 'revogado'
+  /**
+   * `adulterado`: o registro deste código não confere com o selo de integridade gravado na emissão. Só aparece em API
+   * com o selo ligado; os outros campos vêm como estão no registro e não devem ser considerados.
+   */
+  situacao: 'valido' | 'revogado' | 'adulterado'
   revogadoEm: string | null
   motivo: string | null
-  edicao: { id: string; titulo: string; periodo: { inicio: string; fim: string } }
+  /** `sha256` é o da apuração da edição, o mesmo de /api/premio; ausente em resposta de API anterior ao campo. */
+  edicao: { id: string; titulo: string; periodo: { inicio: string; fim: string }; sha256?: string }
   categoria: { id: string; titulo: string }
   premiado: { deputadoId: number; nome: string; partido: string; uf: string }
   valor: number

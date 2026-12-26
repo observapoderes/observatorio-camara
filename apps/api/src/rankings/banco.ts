@@ -23,6 +23,8 @@ export function abrirRankings(caminho: string, opcoes: { somenteLeitura?: boolea
   db.pragma('busy_timeout = 10000')
   db.pragma('foreign_keys = ON')
   db.exec(readFileSync(ESQUEMA, 'utf8'))
+  // Coluna que o esquema anterior não criava: CREATE TABLE IF NOT EXISTS não muda tabela que já existe.
+  if (!db.prepare(`SELECT 1 FROM pragma_table_info('premio_certificados') WHERE name = 'selo'`).get()) db.exec(`ALTER TABLE premio_certificados ADD COLUMN selo TEXT`)
   return db
 }
 

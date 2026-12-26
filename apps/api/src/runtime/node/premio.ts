@@ -7,13 +7,22 @@
  *              corrente ou, com --fontes, de um arquivo guardado, que só é lido
  *   aprovar    fecha a apuração e emite um certificado por categoria; lê no banco das fontes, sem gravar, o sexo de
  *              cada vencedor, para a linha de cargo do certificado
+ *   minuta     --pasta=DIR [--categoria=ID]  grava em DIR as amostras dos certificados de uma edição ainda apurada, com
+ *              o código de zeros e a marca MINUTA, SEM VALIDADE; não grava certificado nem envia nada
  *   divulgar   põe o resultado no ar        recolher   tira do ar
  *   revogar    --codigo=OC57-XXXXXXXX --motivo="texto público"
- *   estado     vencedores, margens e quem está fora do exercício
+ *   certificado --codigo=OC57-XXXXXXXX --formato=grafica|conferencia --saida=ARQUIVO.pdf
+ *              gera, de um certificado já emitido, um PDF à parte, num dos formatos do desenho. O arquivo não é
+ *              guardado no banco, e o certificado que vale continua a ser o digital
+ *   selar      grava o selo de integridade nos certificados emitidos sem ele; não muda PDF, código nem dados
+ *   estado     vencedores, margens, quem está fora do exercício e a situação do selo
+ *
+ * O selo usa um segredo lido do arquivo indicado em CERT_SEGREDO_ARQUIVO (permissão 600). Sem a variável, a emissão
+ * e a consulta funcionam sem selo, e `estado` avisa.
  */
 import { createHash } from 'node:crypto'
 import {
-  constants, copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync,
+  constants, copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { precisamDeTramitacao } from '../../calculo/etapas'
@@ -21,10 +30,14 @@ import { clienteUmPorVez, coletarTramitacoes } from '../../fontes/api-camara'
 import { abrirFontes, caminhoFontes, tabelasDoEsquema, type BancoFontes } from '../../fontes/banco'
 import type { Cliente } from '../../fontes/http'
 import {
-  apurarEGravar, aprovar, certificadosDaEdicao, conferirSePodeApurar, divulgar, idDaEdicao, lerEdicao, recolher, revogar,
+  apurarEGravar, aprovar, certificadosDaEdicao, codigoDeMinuta, conferirSePodeApurar, dadosDeMinuta, divulgar, idDaEdicao, lerCertificado, lerEdicao, recolher,
+  estadoDoSelo, revogar, selarCertificados,
   type Certificado, type Edicao, type OrigemDasFontes,
 } from '../../premio/edicoes'
+import { nomeDoArquivo } from '../../premio/certificado-dados'
 import type { GerarCertificado } from '../../premio/edicoes'
+import { lerSegredoDoSelo, type SegredoDoSelo } from '../../premio/selo'
+import type { DadosCertificado } from '../../premio/tipos'
 import { abrirRankings, type BancoRankings } from '../../rankings/banco'
 import { dataOficialDoPremio, legislatura, legislaturaCorrente, type Legislatura, type Relogio } from '../../services/legislatura'
 import { ambiente, argumento, caminhoRankings, chamadoDireto, executar, tem } from './ambiente'
@@ -221,14 +234,56 @@ export async function geradorDeCertificado(modulo = '../../premio/certificado'):
   return carregado.gerarCertificado as GerarCertificado
 }
 
+/** Uma função do desenho do certificado, que fica fora do pacote público de código. `modulo` só muda em teste. */
+export async function funcaoDoDesenho<T>(nome: string, modulo = '../../premio/certificado'): Promise<T> {
+  let carregado: Record<string, unknown>
+  try {
+    carregado = await import(modulo)
+  } catch (erro) {
+    if ((erro as { code?: string }).code !== 'ERR_MODULE_NOT_FOUND') throw erro
+    throw new Error('este pacote não traz o desenho do certificado do prêmio, que fica fora do código público: sem ele não há como gerar o arquivo pedido')
+  }
+  if (typeof carregado[nome] !== 'function') throw new Error(`${modulo} não traz ${nome}`)
+  return carregado[nome] as T
+}
+
+/** O que o registro guarda além do que o certificado mostra, para os formatos que o citam. */
+export interface RegistroDoCertificado { pdfSha256: string; apuracaoSha256: string }
+export type GerarFormato = (dados: DadosCertificado, registro: RegistroDoCertificado) => Promise<Buffer>
+
+/** Formatos à parte do certificado emitido: onde está, no desenho, a função que gera cada um. Nenhum é guardado. */
+export const FORMATOS: Record<string, { modulo: string; funcao: string }> = {
+  grafica: { modulo: '../../premio/certificado', funcao: 'gerarParaGrafica' },
+  conferencia: { modulo: '../../premio/certificado-conferencia', funcao: 'gerarConferencia' },
+}
+
+/** A linha do selo de integridade no fim do relatório. */
+export function linhaDoSelo(db: BancoRankings, id: string, s: SegredoDoSelo): string {
+  if (!s.segredo) return `selo de integridade: desligado (${s.aviso})`
+  const { total, semSelo, divergem } = estadoDoSelo(db, id, s.segredo)
+  if (total === 0) return 'selo de integridade: ligado; os certificados saem selados na emissão'
+  return `selo de integridade: ${total - semSelo - divergem.length} de ${total} conferem` +
+    (semSelo ? `; ${semSelo} sem selo (rode premio selar)` : '') + (divergem.length ? `; NÃO CONFEREM: ${divergem.join(', ')}` : '')
+}
+
+/** Ações que não mexem na edição: não repetem o relatório dela no fim. */
+const SEM_RELATORIO = new Set(['certificado', 'minuta'])
+
 if (chamadoDireto(import.meta.url)) {
   executar('prêmio', async () => {
     const { raiz, relogio } = ambiente()
+    const selo = lerSegredoDoSelo()
     const leg = argumento('legislatura') ? legislatura(Number(argumento('legislatura'))) : legislaturaCorrente(relogio)
     const id = idDaEdicao(leg)
     const caminho = caminhoRankings(raiz)
     if (!existsSync(caminho)) throw new Error(`sem banco de rankings em ${raiz}: rode o cálculo antes`)
     const rankings = abrirRankings(caminho)
+    // O banco das fontes só é lido: dele saem a linha de cargo e o tratamento de cada certificado.
+    const fontesParaLer = (): BancoFontes => {
+      const dasFontes = caminhoFontes(raiz, leg.numero)
+      if (!existsSync(dasFontes)) throw new Error(`sem banco das fontes da ${leg.numero}ª legislatura em ${raiz}: é dele que sai a linha de cargo de cada certificado`)
+      return abrirFontes(dasFontes, { somenteLeitura: true })
+    }
     const acoes: Record<string, () => Promise<unknown> | unknown> = {
       apurar: () => {
         // `--fontes ARQUIVO`, sem o sinal de igual, não pode virar apuração calada sobre o banco corrente.
@@ -238,11 +293,29 @@ if (chamadoDireto(import.meta.url)) {
       // Só aqui o gerador de PDF é carregado: as outras ações não dependem dele. O banco das fontes só é lido.
       aprovar: async () => {
         const gerar = await geradorDeCertificado()
-        const dasFontes = caminhoFontes(raiz, leg.numero)
-        if (!existsSync(dasFontes)) throw new Error(`sem banco das fontes da ${leg.numero}ª legislatura em ${raiz}: é dele que sai a linha de cargo de cada certificado`)
-        const fontes = abrirFontes(dasFontes, { somenteLeitura: true })
+        const fontes = fontesParaLer()
         try {
-          return await aprovar(rankings, fontes, id, relogio, gerar)
+          return await aprovar(rankings, fontes, id, relogio, gerar, { segredo: selo.segredo })
+        } finally {
+          fontes.close()
+        }
+      },
+      minuta: async () => {
+        const pasta = argumento('pasta')
+        if (!pasta) throw new Error('informe --pasta=DIR, onde as amostras serão gravadas')
+        const gerar = await funcaoDoDesenho<GerarCertificado>('gerarMinuta')
+        const fontes = fontesParaLer()
+        try {
+          const todas = dadosDeMinuta(rankings, fontes, id, relogio)
+          const categoria = argumento('categoria')
+          const pedidas = categoria ? todas.filter((d) => d.categoria.id === categoria) : todas
+          if (pedidas.length === 0) throw new Error(categoria ? `a edição ${id} não tem vencedor na categoria "${categoria}"` : `a edição ${id} não tem vencedor em categoria nenhuma`)
+          mkdirSync(pasta, { recursive: true })
+          const arquivos = pedidas.map((d) => join(pasta, nomeDoArquivo(d).replace(/\.pdf$/, '-minuta.pdf')))
+          const repetido = arquivos.find((a) => existsSync(a))
+          if (repetido) throw new Error(`${repetido} já existe: escolha outra pasta`)
+          for (const [i, d] of pedidas.entries()) writeFileSync(arquivos[i], await gerar(d), { flag: 'wx', mode: 0o600 })
+          console.log(`[prêmio] ${pedidas.length} ${pedidas.length === 1 ? 'minuta' : 'minutas'} em ${pasta}, com o código ${codigoDeMinuta(leg.numero)} e a marca de sem validade. Nada foi gravado no banco e nada foi enviado.`)
         } finally {
           fontes.close()
         }
@@ -255,15 +328,39 @@ if (chamadoDireto(import.meta.url)) {
         const c = revogar(rankings, codigo, argumento('motivo') ?? '', relogio)
         console.log(`[prêmio] ${c.codigo} (${c.dados.categoria.titulo}) revogado: ${c.motivo}\n`)
       },
+      certificado: async () => {
+        const [codigo, formato, saida] = [argumento('codigo'), argumento('formato'), argumento('saida')]
+        const formatos = Object.keys(FORMATOS).join(' ou ')
+        if (!codigo || !formato || !saida) throw new Error(`informe --codigo=OC57-XXXXXXXX, --formato=${formatos} e --saida=ARQUIVO.pdf`)
+        if (!Object.hasOwn(FORMATOS, formato)) throw new Error(`formato desconhecido: "${formato}" (use ${formatos})`)
+        const c = lerCertificado(rankings, codigo)
+        const e = c && lerEdicao(rankings, c.edicaoId)
+        if (!c || !e) throw new Error(`certificado não encontrado: ${codigo}`)
+        if (formato === 'grafica' && c.revogadoEm) throw new Error(`o certificado ${c.codigo} foi revogado em ${c.revogadoEm}: não vai para a gráfica`)
+        if (existsSync(saida)) throw new Error(`${saida} já existe: escolha outro nome`)
+        const gerar = await funcaoDoDesenho<GerarFormato>(FORMATOS[formato].funcao, FORMATOS[formato].modulo)
+        const pdf = await gerar(c.dados, { pdfSha256: c.pdfSha256, apuracaoSha256: e.sha256 })
+        if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error(`o formato ${formato} de ${c.codigo} não saiu em PDF`)
+        writeFileSync(saida, pdf, { flag: 'wx', mode: 0o600 })
+        console.log(`[prêmio] ${c.codigo} (${c.dados.categoria.titulo}), formato ${formato}: ${saida}, ${pdf.length} bytes. Nada foi gravado no banco.`)
+      },
+      selar: () => {
+        if (!selo.segredo) throw new Error(`não há como selar: ${selo.aviso}`)
+        const r = selarCertificados(rankings, id, selo.segredo)
+        console.log(`[prêmio] selo de integridade: ${r.selados} selados agora, ${r.conferem} já conferiam` +
+          `${r.divergem.length ? `, NÃO CONFEREM e ficaram como estavam: ${r.divergem.join(', ')}` : ''}. PDF, código e dados não mudaram.\n`)
+      },
       estado: () => undefined,
     }
     try {
       const acao = process.argv[2] ?? ''
       if (!Object.hasOwn(acoes, acao)) throw new Error(`ação desconhecida: "${acao}" (use ${Object.keys(acoes).join(', ')})`)
       await acoes[acao]()
+      if (SEM_RELATORIO.has(acao)) return
       const e = lerEdicao(rankings, id)
       if (!e) throw new Error(`a edição ${id} ainda não foi apurada`)
       console.log(relatorio(e, certificadosDaEdicao(rankings, id)))
+      console.log(linhaDoSelo(rankings, id, selo))
     } finally {
       rankings.close()
     }

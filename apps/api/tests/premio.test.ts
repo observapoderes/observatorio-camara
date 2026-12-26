@@ -1,21 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { criarApp } from '../src/api/app'
 import type { Avaliacao, RespostaCertificado, RespostaPremio, RespostaRanking } from '../src/contrato'
 import { abrirFontes, caminhoFontes, registrarColeta } from '../src/fontes/banco'
 import {
-  apurarEGravar, aprovar, certificadosDaEdicao, divulgar, hashDaApuracao, idDaEdicao, lerCertificado, lerEdicao, normalizarCodigo, novoCodigo, pdfDoCertificado, premioDivulgado, recolher, revogar,
+  apurarEGravar, aprovar, certificadoDivulgado, certificadosDaEdicao, codigoDeMinuta, dadosDeMinuta, divulgar, estadoDoSelo, hashDaApuracao, idDaEdicao, lerCertificado, lerEdicao, normalizarCodigo, novoCodigo, pdfDoCertificado, premioDivulgado, recolher, revogar, selarCertificados,
 } from '../src/premio/edicoes'
 import { apurar } from '../src/premio/regras'
+import { conferirSelo, lerSegredoDoSelo, selar } from '../src/premio/selo'
 import type { DadosCertificado } from '../src/premio/tipos'
 import { abrirRankings, linhasDoRanking } from '../src/rankings/banco'
 import { calcularEGravar, montarRanking } from '../src/rankings/calcular'
 import { caminhoRankings } from '../src/runtime/node/ambiente'
-import { apurarPremio, limparSobrasDeApuracao, relatorio } from '../src/runtime/node/premio'
+import { apurarPremio, limparSobrasDeApuracao, linhaDoSelo, relatorio } from '../src/runtime/node/premio'
 import { dataOficialDoPremio, legislatura } from '../src/services/legislatura'
 import { bancoFicticio } from './apoio'
 
@@ -315,6 +316,146 @@ test('aprovação: quem não estava em exercício na data oficial sai com o trat
   apurarEGravar(fontes, outro, L57, DEPOIS, { simulacoes: 20 })
   await aprovar(outro, fontes, ID, DEPOIS, falso)
   assert.ok(certificadosDaEdicao(outro, ID).every((x) => !('tratamento' in x.dados) && x.dados.cargo.startsWith('Exerceu o mandato ')))
+})
+
+const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres-0123456789'
+
+test('selo: o segredo vem de arquivo só do dono; sem ele, ou com ele mal guardado, tudo segue sem selo e com aviso', () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'selo-'))
+  try {
+    const arquivo = join(pasta, 'segredo')
+    const ler = () => lerSegredoDoSelo({ CERT_SEGREDO_ARQUIVO: arquivo })
+    assert.deepEqual(lerSegredoDoSelo({}), { segredo: null, aviso: 'sem CERT_SEGREDO_ARQUIVO: certificados emitidos e consultados sem selo' })
+    assert.match(ler().aviso!, /não existe ou não pode ser lido/)
+    writeFileSync(arquivo, `${SEGREDO}\n`, { mode: 0o600 })
+    assert.deepEqual(ler(), { segredo: SEGREDO, aviso: null })
+    chmodSync(arquivo, 0o640)
+    assert.equal(ler().segredo, null)
+    assert.match(ler().aviso!, /aberto a outros usuários \(use a permissão 600\)/)
+    chmodSync(arquivo, 0o600)
+    writeFileSync(arquivo, 'curto')
+    assert.match(ler().aviso!, /menos de 32 caracteres/)
+    for (const aviso of [ler().aviso!, lerSegredoDoSelo({ CERT_SEGREDO_ARQUIVO: join(pasta, 'nao-existe') }).aviso!]) {
+      assert.ok(!aviso.includes(pasta) && !aviso.includes('curto'), 'o aviso não repete caminho nem conteúdo')
+    }
+  } finally {
+    rmSync(pasta, { recursive: true, force: true })
+  }
+  const base = { codigo: 'OC57-AAAAAAAA', pdfSha256: 'ab'.repeat(32), dados: '{}' }
+  assert.equal(selar(SEGREDO, base).length, 64)
+  assert.ok(conferirSelo(SEGREDO, base, selar(SEGREDO, base)))
+  // Código, SHA-256 do PDF e dados entram no selo: mudar qualquer um deles deixa de conferir.
+  for (const outro of [{ ...base, codigo: 'OC57-AAAAAAAB' }, { ...base, pdfSha256: 'cd'.repeat(32) }, { ...base, dados: '{ }' }]) {
+    assert.ok(!conferirSelo(SEGREDO, outro, selar(SEGREDO, base)))
+  }
+  for (const selo of [null, '', 'abc']) assert.ok(!conferirSelo(SEGREDO, base, selo))
+})
+
+test('selo: gravado na emissão, e a consulta distingue o registro adulterado', async () => {
+  const c = cenario()
+  c.apurar()
+  c.fontes.prepare(`UPDATE deputados SET sexo = 'M'`).run()
+  assert.equal(linhaDoSelo(c.rankings, ID, { segredo: SEGREDO, aviso: null }), 'selo de integridade: ligado; os certificados saem selados na emissão')
+  await aprovar(c.rankings, c.fontes, ID, DEPOIS, falso, { segredo: SEGREDO })
+  const e = divulgar(c.rankings, ID, DEPOIS)
+  const [a, b, terceiro] = certificadosDaEdicao(c.rankings, ID)
+  assert.deepEqual(estadoDoSelo(c.rankings, ID, SEGREDO), { total: 10, semSelo: 0, divergem: [] })
+  assert.equal(linhaDoSelo(c.rankings, ID, { segredo: SEGREDO, aviso: null }), 'selo de integridade: 10 de 10 conferem')
+  assert.equal(linhaDoSelo(c.rankings, ID, { segredo: null, aviso: 'sem a variável' }), 'selo de integridade: desligado (sem a variável)')
+  const consulta = (codigo: string, segredo: string | null = SEGREDO) => certificadoDivulgado(c.rankings, codigo, segredo)!
+  assert.equal(consulta(a.codigo).situacao, 'valido')
+  assert.equal(consulta(a.codigo).edicao.sha256, e.sha256)
+  // Quem muda o registro sem o segredo não refaz o selo.
+  c.rankings.prepare(`UPDATE premio_certificados SET dados = replace(dados, ?, 'Outro Nome') WHERE codigo = ?`).run(a.dados.premiado.nome, a.codigo)
+  assert.equal(consulta(a.codigo).situacao, 'adulterado')
+  assert.equal(consulta(a.codigo).premiado.nome, 'Outro Nome')
+  assert.equal(consulta(b.codigo).situacao, 'valido', 'os outros certificados continuam válidos')
+  assert.deepEqual(estadoDoSelo(c.rankings, ID, SEGREDO), { total: 10, semSelo: 0, divergem: [a.codigo] })
+  assert.equal(linhaDoSelo(c.rankings, ID, { segredo: SEGREDO, aviso: null }), `selo de integridade: 9 de 10 conferem; NÃO CONFEREM: ${a.codigo}`)
+  // O SHA-256 do PDF também está no selo: trocar o arquivo e o número não passa.
+  const quarto = certificadosDaEdicao(c.rankings, ID)[3]
+  c.rankings.prepare(`UPDATE premio_certificados SET pdf_sha256 = ? WHERE codigo = ?`).run('0'.repeat(64), quarto.codigo)
+  assert.equal(consulta(quarto.codigo).situacao, 'adulterado')
+  c.rankings.prepare(`UPDATE premio_certificados SET pdf_sha256 = ? WHERE codigo = ?`).run(quarto.pdfSha256, quarto.codigo)
+  assert.equal(consulta(quarto.codigo).situacao, 'valido')
+  // Selo apagado ou outro segredo também não conferem. Sem segredo, a consulta é a de antes do selo.
+  c.rankings.prepare(`UPDATE premio_certificados SET selo = NULL WHERE codigo = ?`).run(b.codigo)
+  assert.equal(consulta(b.codigo).situacao, 'adulterado')
+  assert.equal(consulta(terceiro.codigo, 'x'.repeat(40)).situacao, 'adulterado')
+  assert.equal(consulta(a.codigo, null).situacao, 'valido')
+  assert.equal(certificadoDivulgado(c.rankings, a.codigo)!.situacao, 'valido')
+  // Revogado e íntegro continua revogado: a revogação não toca o que o selo cobre.
+  revogar(c.rankings, terceiro.codigo, 'Motivo de teste', DEPOIS)
+  assert.equal(consulta(terceiro.codigo).situacao, 'revogado')
+  // Na API, o segredo vem no contexto; sem ele, a resposta é a de antes do selo.
+  const comSelo = criarApp({ rankings: c.rankings, fontes: () => c.fontes, relogio: DEPOIS, limitePorMinuto: 10_000, segredoDoSelo: SEGREDO })
+  const resposta = await (await comSelo.request(`/api/premio/certificado/${a.codigo}`)).json() as RespostaCertificado
+  assert.deepEqual([resposta.situacao, resposta.edicao.sha256], ['adulterado', e.sha256])
+  assert.equal((await c.pedir<RespostaCertificado>(`/api/premio/certificado/${a.codigo}`)).situacao, 'valido')
+})
+
+test('selar: certificado emitido sem selo ganha o selo sem mudar PDF, código, dados nem apuração, e rodar de novo não muda nada', async () => {
+  const c = cenario()
+  c.apurar()
+  c.fontes.prepare(`UPDATE deputados SET sexo = 'M'`).run()
+  await aprovar(c.rankings, c.fontes, ID, DEPOIS, falso)
+  divulgar(c.rankings, ID, DEPOIS)
+  const retrato = () => JSON.stringify([
+    c.rankings.prepare(`SELECT codigo, edicao_id, categoria_id, deputado_id, dados, hex(pdf) AS pdf, pdf_sha256, emitido_em, revogado_em, motivo FROM premio_certificados ORDER BY rowid`).all(),
+    lerEdicao(c.rankings, ID),
+  ])
+  const antes = retrato()
+  const [{ codigo }] = certificadosDaEdicao(c.rankings, ID)
+  assert.deepEqual(estadoDoSelo(c.rankings, ID, SEGREDO), { total: 10, semSelo: 10, divergem: [] })
+  assert.equal(linhaDoSelo(c.rankings, ID, { segredo: SEGREDO, aviso: null }), 'selo de integridade: 0 de 10 conferem; 10 sem selo (rode premio selar)')
+  assert.equal(certificadoDivulgado(c.rankings, codigo, SEGREDO)!.situacao, 'adulterado', 'com o selo ligado, certificado sem selo não passa por válido')
+  assert.deepEqual(selarCertificados(c.rankings, ID, SEGREDO), { selados: 10, conferem: 0, divergem: [] })
+  assert.equal(retrato(), antes)
+  assert.equal(certificadoDivulgado(c.rankings, codigo, SEGREDO)!.situacao, 'valido')
+  assert.deepEqual(selarCertificados(c.rankings, ID, SEGREDO), { selados: 0, conferem: 10, divergem: [] })
+  assert.equal(retrato(), antes)
+  // Registro mudado depois de selado não é selado de novo.
+  c.rankings.prepare(`UPDATE premio_certificados SET dados = dados || ' ' WHERE codigo = ?`).run(codigo)
+  assert.deepEqual(selarCertificados(c.rankings, ID, SEGREDO), { selados: 0, conferem: 9, divergem: [codigo] })
+  assert.equal(certificadoDivulgado(c.rankings, codigo, SEGREDO)!.situacao, 'adulterado')
+})
+
+test('selo: banco gravado antes do selo ganha a coluna ao ser aberto, e a consulta sem segredo não depende dela', async () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'selo-'))
+  try {
+    const arquivo = join(pasta, 'rankings.db')
+    const temColuna = (db: ReturnType<typeof abrirRankings>) => db.prepare(`SELECT 1 FROM pragma_table_info('premio_certificados') WHERE name = 'selo'`).get() !== undefined
+    const antigo = abrirRankings(arquivo)
+    antigo.exec(`ALTER TABLE premio_certificados DROP COLUMN selo`)
+    assert.ok(!temColuna(antigo))
+    assert.deepEqual(estadoDoSelo(antigo, ID, SEGREDO), { total: 0, semSelo: 0, divergem: [] })
+    antigo.close()
+    const novo = abrirRankings(arquivo)
+    assert.ok(temColuna(novo))
+    novo.close()
+  } finally {
+    rmSync(pasta, { recursive: true, force: true })
+  }
+})
+
+test('minuta: os dados que a aprovação gravaria, com o código de zeros, sem gravar nada', async () => {
+  const c = cenario()
+  assert.throws(() => dadosDeMinuta(c.rankings, c.fontes, ID, DEPOIS), /não foi apurada/)
+  const apurada = c.apurar()
+  c.fontes.prepare(`UPDATE deputados SET sexo = CASE id % 2 WHEN 1 THEN 'F' ELSE 'M' END`).run()
+  const minutas = dadosDeMinuta(c.rankings, c.fontes, ID, DEPOIS)
+  assert.deepEqual(minutas.map((d) => d.categoria.id), apurada.categorias.filter((x) => x.podio.length > 0).map((x) => x.id))
+  assert.equal(codigoDeMinuta(57), 'OC57-00000000')
+  assert.ok(minutas.every((d) => d.codigo === 'OC57-00000000' && d.apuracao === apurada.sha256.slice(0, 12)))
+  assert.deepEqual(lerEdicao(c.rankings, ID), apurada, 'a edição continua apurada, como estava')
+  assert.equal(certificadosDaEdicao(c.rankings, ID).length, 0)
+  assert.equal(lerCertificado(c.rankings, 'OC57-00000000'), null)
+  // Depois de aprovada, o que vale são os certificados: a minuta é recusada, e os dados emitidos são os da minuta.
+  await aprovar(c.rankings, c.fontes, ID, DEPOIS, falso)
+  const emitidos = certificadosDaEdicao(c.rankings, ID).map((x) => x.dados)
+  assert.deepEqual(emitidos.map((d) => ({ ...d, codigo: '', emitidoEm: '' })), minutas.map((d) => ({ ...d, codigo: '', emitidoEm: '' })))
+  assert.ok(emitidos.every((d) => d.codigo !== 'OC57-00000000'))
+  assert.throws(() => dadosDeMinuta(c.rankings, c.fontes, ID, DEPOIS), /está aprovada: só dá para gerar minuta para a que está apurada/)
 })
 
 test('aprovação: um certificado por categoria com vencedor, e a edição não é mais apurada', async () => {
