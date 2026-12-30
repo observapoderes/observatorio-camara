@@ -11,7 +11,8 @@ import { API_URL } from '../fontes/api-camara'
 import type { BancoFontes } from '../fontes/banco'
 import { TIPOS_NORMATIVOS } from '../calculo/etapas'
 import { rotasDaNewsletter, type ContextoNewsletter } from '../newsletter/rotas'
-import { certificadoDivulgado, normalizarCodigo, premioDivulgado, SQL_VERSAO_PREMIO } from '../premio/edicoes'
+import { certificadoDivulgado, lerCertificado, lerPlanilha, normalizarCodigo, pdfDoCertificado, premioDivulgado, SQL_VERSAO_PREMIO } from '../premio/edicoes'
+import { nomeDoArquivo } from '../premio/certificado-dados'
 import { linhaDoDeputado, linhasDoRanking, rankingVigente, type BancoRankings, type CabecalhoRanking } from '../rankings/banco'
 import { montarCsv } from '../rankings/csv'
 import { fechamentoPrevisto } from '../rankings/fechamento'
@@ -306,12 +307,31 @@ export function criarApp(ctx: Contexto): Hono {
     if (!premio) throw new Recusa(404, 'O resultado do prêmio desta legislatura não está divulgado.')
     return c.json(premio)
   })
+  // A planilha gravada com a edição, como está: só existe para o público depois da divulgação.
+  app.get('/api/premio.csv', (c) => {
+    const leg = daConsulta(c)
+    const planilha = premioDivulgado(ctx.rankings, leg.numero) ? lerPlanilha(ctx.rankings, leg.numero) : null
+    if (!planilha) throw new Recusa(404, 'Não há planilha do prêmio divulgada para esta legislatura.')
+    return c.body(planilha.conteudo, 200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="premio-observatorio-da-camara-L${leg.numero}.csv"` })
+  })
   app.get('/api/premio/certificado/:codigo', (c) => {
     const codigo = normalizarCodigo(c.req.param('codigo'))
     if (!codigo) throw new Recusa(400, 'Código de certificado inválido.')
     const certificado = certificadoDivulgado(ctx.rankings, codigo, ctx.segredoDoSelo)
     if (!certificado) throw new Recusa(404, 'Nenhum certificado divulgado tem este código.')
     return c.json(certificado)
+  })
+  // O arquivo como foi emitido. Só com o código, só de edição divulgada e só se vale: revogado ou adulterado não é entregue.
+  app.get('/api/premio/certificado/:codigo/pdf', (c) => {
+    const codigo = normalizarCodigo(c.req.param('codigo'))
+    if (!codigo) throw new Recusa(400, 'Código de certificado inválido.')
+    const valido = certificadoDivulgado(ctx.rankings, codigo, ctx.segredoDoSelo)?.situacao === 'valido'
+    const pdf = valido ? pdfDoCertificado(ctx.rankings, codigo) : null
+    if (!pdf) throw new Recusa(404, 'Nenhum certificado válido tem este código.')
+    return c.body(new Uint8Array(pdf), 200, {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${nomeDoArquivo(lerCertificado(ctx.rankings, codigo)!.dados)}"`,
+    })
   })
 
   return app

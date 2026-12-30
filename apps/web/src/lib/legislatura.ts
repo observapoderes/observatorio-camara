@@ -277,3 +277,19 @@ export const FRASE_LEGISLATURAS =
 
 /** Frase da página curta de quem só está no arquivo, no tom do site. */
 export const fraseForaDeExercicio = (corrente: Pick<LegislaturaCorrente, 'numero'>): string => `não está em exercício na ${rotuloLegislatura(corrente)}.`
+
+/** Entrada do histórico de correções que aparece sozinha quando existe legislatura arquivada. */
+export function textoTrocaDeLegislatura(corrente: Datas, anterior: Pick<LegislaturaArquivada, 'numero' | 'fim'>) {
+  const N = rotuloLegislatura(corrente)
+  const A = rotuloLegislatura(anterior)
+  const nota = dataDaNota(corrente)
+  const fim = dataPorExtenso(anterior.fim)
+  return {
+    mudou: {
+      antes: `A ${N} começou e o ranking recomeçou: só contam os registros a partir de ${dataPorExtenso(corrente.inicio)}. Até ${nota}, o site mostra os registros de cada deputado, sem nota nem posição. A ${A} passou para o arquivo, em `,
+      depois: '.',
+    },
+    porque: `A nota avalia uma legislatura por vez, e a ${A} terminou em ${fim}. A primeira nota espera alguns meses porque, com pouco registro, a comparação entre deputados seria frágil.`,
+    efeito: `A troca não altera as notas da ${A}: o ranking final conta os registros até ${fim} e fica no arquivo. A fórmula e os pesos são os mesmos.`,
+  }
+}

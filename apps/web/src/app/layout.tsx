@@ -58,6 +58,7 @@ const GRUPOS_RODAPE: { titulo: string; itens: { href: string; rotulo: string; ex
     titulo: 'Conferir',
     itens: [
       { href: '/metodologia/', rotulo: 'Como é calculado' },
+      { href: '/metodologia/historico/', rotulo: 'Histórico de correções' },
       { href: '/dados/', rotulo: 'Dados' },
       { href: '/codigo/', rotulo: 'Código' },
       { href: '/premiacao/verificar/', rotulo: 'Conferir um certificado' },
@@ -77,6 +78,8 @@ const GRUPOS_RODAPE: { titulo: string; itens: { href: string; rotulo: string; ex
     itens: [
       { href: '/sobre/', rotulo: 'Sobre o projeto' },
       { href: '/premiacao/', rotulo: 'Prêmio' },
+      { href: '/apoie/', rotulo: 'Apoie' },
+      { href: '/transparencia/', rotulo: 'Transparência financeira' },
       { href: '/marca/', rotulo: 'Identidade visual' },
       { href: '/termos/', rotulo: 'Termos de uso' },
       { href: '/privacidade/', rotulo: 'Política de privacidade' },
@@ -88,7 +91,7 @@ const GRUPOS_RODAPE: { titulo: string; itens: { href: string; rotulo: string; ex
 /** "Legislaturas" entra no rodapé só quando há legislatura arquivada. */
 const gruposDoRodape = (haArquivo: boolean) =>
   haArquivo
-    ? GRUPOS_RODAPE.map((g) => (g.titulo === 'Conferir' ? { ...g, itens: [g.itens[0], g.itens[1], { href: '/legislatura/', rotulo: 'Legislaturas' }, ...g.itens.slice(2)] } : g))
+    ? GRUPOS_RODAPE.map((g) => (g.titulo === 'Conferir' ? { ...g, itens: [...g.itens.slice(0, 3), { href: '/legislatura/', rotulo: 'Legislaturas' }, ...g.itens.slice(3)] } : g))
     : GRUPOS_RODAPE
 
 export default async function RootLayout({
@@ -158,7 +161,7 @@ export default async function RootLayout({
               </div>
               <p className="apoio mt-10 border-t border-white/40 pt-6 md:max-w-[68ch]">
                 Projeto independente, sem vínculo com a Câmara dos Deputados, partidos, mandatos, campanhas ou grupos de
-                interesse. Os dados vêm de fontes públicas oficiais e podem ser conferidos nas bases da Câmara.
+                interesse. Os dados vêm de fontes públicas oficiais e podem ser conferidos nas bases da Câmara. Quem contribui com o projeto não interfere na nota nem na ordem do ranking.
               </p>
             </div>
           </footer>

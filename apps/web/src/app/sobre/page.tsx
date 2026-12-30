@@ -138,7 +138,9 @@ const PERGUNTAS: { id: string; pergunta: string; resposta: ReactNode }[] = [
     pergunta: 'Quem paga o projeto?',
     resposta: (
       <P className="!mt-2">
-        O próprio projeto cobre os custos. Não há patrocinador, publicidade nem doação.
+        O próprio projeto cobre os custos e aceita contribuições voluntárias em bitcoin. Não há patrocinador nem publicidade, e quem contribui
+        não interfere na nota nem na ordem do ranking. Veja <Link href="/apoie/" className="ligacao">como apoiar</Link> e a{' '}
+        <Link href="/transparencia/" className="ligacao">transparência financeira</Link>.
       </P>
     ),
   },
@@ -202,6 +204,10 @@ export default function SobrePage() {
         <P>
           Escolher o que contar e com que peso também é uma escolha. As nossas estão escritas na{' '}
           <Link href="/metodologia/" className="ligacao">metodologia</Link>, com o motivo de cada uma, para quem quiser discordar.
+        </P>
+        <P>
+          O projeto aceita <Link href="/apoie/" className="ligacao">apoio voluntário</Link>. Nenhuma contribuição dá direito de interferir na metodologia, na
+          nota ou no que o site publica.
         </P>
       </Secao>
 

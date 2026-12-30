@@ -37,6 +37,10 @@ export default function TermosPage() {
         <P>
           O projeto não tem vínculo com a Câmara dos Deputados, partidos, mandatos, campanhas eleitorais ou grupos de interesse.
         </P>
+        <P>
+          Contribuição financeira não dá direito de interferir na metodologia, nas notas nem no conteúdo. A regra completa está em{' '}
+          <Link href="/apoie/#politica" className="ligacao">Política de contribuições</Link>.
+        </P>
       </Secao>
 
       <Secao id="uso" titulo="Uso do conteúdo">

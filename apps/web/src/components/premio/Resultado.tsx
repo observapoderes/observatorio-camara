@@ -5,14 +5,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { useCarga } from '@/components/perfil/useCarga'
 import Dado, { Hash } from '@/components/premio/Dado'
 import { Secao } from '@/components/texto'
-import { Aviso, BarraNota, Estado, Etiqueta, FotoDeputado, SeletorUf, corDaFaixa } from '@/components/ui'
+import { Aviso, BarraNota, Estado, Etiqueta, FotoDeputado, SeletorUf, Tabela, corDaFaixa } from '@/components/ui'
 import { INDICE, PRELIMINAR } from '@/lib/config'
 import { dataCurta, dataDoInstante, inteiro, nota } from '@/lib/formato'
 import { rotuloLegislatura } from '@/lib/legislatura'
 import { useLegislaturas } from '@/lib/legislatura-contexto'
 import {
-  agrupar, caminhoDaConferencia, caminhoDoPremiado, diaEMes, getPremio, legislaturasDoPremio, posicaoGeral, revogacaoDaCategoria, rotuloDoValor,
-  textoConcorrentes, textoDaRevogacao, versaoPorExtenso,
+  agrupar, caminhoDaConferencia, caminhoDoPremiado, diaEMes, distribuicaoPartidaria, getPremio, legislaturasDoPremio, posicaoGeral, revogacaoDaCategoria, rotuloDoValor,
+  textoConcorrentes, textoDaRevogacao, urlDaPlanilha, versaoPorExtenso,
 } from '@/lib/premio'
 import type { CategoriaPremio, CertificadoRevogado, Premiado } from '@/lib/types'
 
@@ -23,6 +23,7 @@ const NESTA_PAGINA: [string, string][] = [
   ['regioes', 'Regiões'],
   ['estados', 'Estados'],
   ['dimensoes', 'Dimensões'],
+  ['partidos', 'Partidos'],
   ['regras', 'Regras'],
 ]
 
@@ -155,6 +156,39 @@ function Vencedor({ p, periodo, edicao, revogacao }: { p: Premiado; periodo: str
   )
 }
 
+/** Quantos deputados em primeiro lugar e quantas categorias cada partido teve. */
+function Partidos({ categorias }: { categorias: CategoriaPremio[] }) {
+  const linhas = distribuicaoPartidaria(categorias)
+  const premiados = linhas.reduce((n, l) => n + l.premiados, 0)
+  const comVencedor = linhas.reduce((n, l) => n + l.categorias, 0)
+  return (
+    <Secao id="partidos" titulo="Premiados por partido">
+      <p className="corpo texto-medida mt-3">
+        {inteiro(premiados)} {premiados === 1 ? 'deputado' : 'deputados'} em primeiro lugar, em {inteiro(comVencedor)}{' '}
+        {comVencedor === 1 ? 'categoria' : 'categorias'}. Vale o partido registrado na apuração. Ele não entra em nenhum critério da conta.
+      </p>
+      <Tabela legenda="Premiados por partido" className="mt-4 max-w-texto">
+        <thead>
+          <tr>
+            <th scope="col">Partido</th>
+            <th scope="col" className="num">Deputados</th>
+            <th scope="col" className="num">Categorias</th>
+          </tr>
+        </thead>
+        <tbody>
+          {linhas.map((l) => (
+            <tr key={l.partido}>
+              <th scope="row">{l.partido}</th>
+              <td className="num">{l.premiados}</td>
+              <td className="num">{l.categorias}</td>
+            </tr>
+          ))}
+        </tbody>
+      </Tabela>
+    </Secao>
+  )
+}
+
 /**
  * Resultado do prêmio, lido da API no navegador: aparece e some com a divulgação, sem nova publicação do site.
  * Quatro estados: buscando, falha de consulta, ainda não divulgado (a API responde 404) e divulgado.
@@ -284,6 +318,13 @@ export default function Resultado() {
               <Dado termo="SHA-256 da apuração">
                 <Hash valor={premio.sha256} />
               </Dado>
+              {premio.planilha && (
+                <Dado termo="Planilha">
+                  <a className="ligacao" href={urlDaPlanilha(premio.legislatura)} download={`premio-${premio.edicao}.csv`}>
+                    Baixar a nota de cada deputado avaliado (CSV)
+                  </a>
+                </Dado>
+              )}
             </dl>
           </aside>
         </div>
@@ -318,6 +359,8 @@ export default function Resultado() {
           ))}
         </div>
       </Secao>
+
+      <Partidos categorias={premio.categorias} />
     </>
   )
 }

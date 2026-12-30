@@ -12,6 +12,8 @@
  *   minuta     --pasta=DIR [--categoria=ID]  grava em DIR as amostras dos certificados de uma edição ainda apurada, com
  *              o código de zeros e a marca MINUTA, SEM VALIDADE; não grava certificado nem envia nada
  *   divulgar   põe o resultado no ar        recolher   tira do ar
+ *   planilha   [--fontes=ARQUIVO.db]  grava a planilha do resultado de uma edição já aprovada ou divulgada. Refaz a conta
+ *              sobre cópia temporária das fontes e só grava se der o SHA-256 da apuração; não muda a edição
  *   revogar    --codigo=OC57-XXXXXXXX --motivo="texto público"
  *   certificado --codigo=OC57-XXXXXXXX --formato=grafica|conferencia --saida=ARQUIVO.pdf
  *              gera, de um certificado já emitido, um PDF à parte, num dos formatos do desenho. O arquivo não é
@@ -32,9 +34,9 @@ import { clienteUmPorVez, coletarTramitacoes } from '../../fontes/api-camara'
 import { abrirFontes, caminhoFontes, tabelasDoEsquema, type BancoFontes } from '../../fontes/banco'
 import type { Cliente } from '../../fontes/http'
 import {
-  apurarEGravar, aprovar, certificadosDaEdicao, codigoDeMinuta, conferirSePodeApurar, dadosDeMinuta, divulgar, idDaEdicao, lerCertificado, lerEdicao, recolher,
+  apurarEGravar, aprovar, certificadosDaEdicao, codigoDeMinuta, conferirSePodeApurar, dadosDeMinuta, divulgar, gravarPlanilha, idDaEdicao, lerCertificado, lerEdicao, recolher,
   emitirPodio, estadoDoSelo, revogar, selarCertificados,
-  type Certificado, type Edicao, type OrigemDasFontes,
+  type Certificado, type Edicao, type OrigemDasFontes, type Planilha,
 } from '../../premio/edicoes'
 import { nomeDoArquivo } from '../../premio/certificado-dados'
 import type { GerarCertificado } from '../../premio/edicoes'
@@ -144,13 +146,15 @@ async function copiarFontesIndicadas(indicado: string, destino: string, leg: Leg
 }
 
 /**
- * Apura sobre uma cópia, apagada no fim: o cálculo grava no banco das fontes, e o do site não pode mudar por causa do prêmio.
+ * Entrega a `usar` uma cópia das fontes, apagada no fim: o cálculo grava no banco das fontes, e o do site não pode mudar por causa do prêmio.
  * Na partida, apaga as cópias que apurações interrompidas deixaram há mais de um dia.
  * Com `o.fontes`, a cópia sai do arquivo indicado, e não do banco corrente; a edição e o cache continuam os de `raiz`.
  * Antes do cálculo, lê na fonte a tramitação das propostas cuja situação publicada tem data posterior à data oficial. As
  * respostas ficam no cache em disco, que é o que persiste entre uma apuração e outra.
  */
-export async function apurarPremio(raiz: string, rankings: BancoRankings, leg: Legislatura, relogio: Relogio, o: OpcoesApuracao = {}): Promise<Edicao> {
+async function comCopiaDasFontes<T>(
+  raiz: string, leg: Legislatura, o: OpcoesApuracao, conferir: () => void, usar: (copia: BancoFontes, indicadas: OrigemDasFontes | undefined) => T,
+): Promise<T> {
   // Antes de conferir se pode apurar: a sobra ocupa o tamanho do banco das fontes mesmo quando a apuração é recusada.
   try {
     const sobras = limparSobrasDeApuracao(raiz)
@@ -158,7 +162,7 @@ export async function apurarPremio(raiz: string, rankings: BancoRankings, leg: L
   } catch (e) {
     o.log?.(`não foi possível apagar as sobras de apuração em tmp: ${e instanceof Error ? e.message : String(e)}`)
   }
-  conferirSePodeApurar(rankings, leg, relogio)
+  conferir()
   mkdirSync(join(raiz, 'tmp'), { recursive: true })
   const pasta = mkdtempSync(join(raiz, 'tmp', 'apuracao-'))
   try {
@@ -175,7 +179,7 @@ export async function apurarPremio(raiz: string, rankings: BancoRankings, leg: L
       const cliente = o.cliente ?? clienteUmPorVez({ pastaCache: join(raiz, 'cache', 'api') })
       const t = await coletarTramitacoes(copia, cliente, ids, maxIdadeMs, { esperar: o.esperar })
       o.log?.(`tramitação oficial de ${t.propostas} propostas: ${t.daRede} pedidos à fonte, ${t.doDisco} respostas do disco`)
-      return apurarEGravar(copia, rankings, leg, relogio, { simulacoes: o.simulacoes, fontes: indicadas })
+      return usar(copia, indicadas)
     } finally {
       copia.close()
     }
@@ -183,6 +187,16 @@ export async function apurarPremio(raiz: string, rankings: BancoRankings, leg: L
     rmSync(pasta, { recursive: true, force: true })
   }
 }
+
+/** Apura a edição e a grava, no lugar da apuração anterior se houver. */
+export const apurarPremio = (raiz: string, rankings: BancoRankings, leg: Legislatura, relogio: Relogio, o: OpcoesApuracao = {}): Promise<Edicao> =>
+  comCopiaDasFontes(raiz, leg, o, () => conferirSePodeApurar(rankings, leg, relogio),
+    (copia, fontes) => apurarEGravar(copia, rankings, leg, relogio, { simulacoes: o.simulacoes, fontes }))
+
+/** Grava a planilha do resultado de uma edição já aprovada, com a conta refeita sobre as mesmas fontes. */
+export const planilhaDoPremio = (raiz: string, rankings: BancoRankings, leg: Legislatura, relogio: Relogio, o: OpcoesApuracao = {}): Promise<Planilha> =>
+  comCopiaDasFontes(raiz, leg, o, () => undefined,
+    (copia, fontes) => gravarPlanilha(copia, rankings, leg, relogio, { simulacoes: o.simulacoes, fontes }))
 
 const numero = (v: number): string => v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
@@ -333,6 +347,11 @@ if (chamadoDireto(import.meta.url)) {
         } finally {
           fontes.close()
         }
+      },
+      planilha: async () => {
+        if (tem('fontes')) throw new Error('informe --fontes=<arquivo.db>, com o sinal de igual')
+        const p = await planilhaDoPremio(raiz, rankings, leg, relogio, { log: (m) => console.log(`[prêmio] ${m}`), fontes: argumento('fontes') })
+        console.log(`[prêmio] planilha do resultado gravada: ${p.conteudo.trimEnd().split('\r\n').length - 1} deputados, sha256 ${p.sha256}. A conta refeita deu o SHA-256 da apuração.\n`)
       },
       divulgar: () => divulgar(rankings, id, relogio),
       recolher: () => recolher(rankings, id),

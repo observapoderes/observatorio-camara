@@ -15,6 +15,7 @@ import { AvisoPreliminar, Ressalva } from '@/components/Ressalva'
 import Abertura from './Abertura'
 import Cadeiras from './Cadeiras'
 import AvisoFase from './AvisoFase'
+import NewsletterForm from '@/components/NewsletterForm'
 import ComoLer from './ComoLer'
 import EstadoEscolhido, { type Carregamento } from './EstadoEscolhido'
 import Lista from './Lista'
@@ -124,6 +125,16 @@ export default function Inicial() {
       </section>
 
       {!semNota && <ComoLer />}
+
+      <section className="secao" aria-labelledby="receber">
+        <h2 id="receber" className="titulo-secao">
+          Receba o resumo do mês por e-mail
+        </h2>
+        <p className="corpo mt-3 max-w-texto">
+          Uma edição por mês, com o que mudou no ranking e na atividade registrada na Câmara. Dá para cancelar em qualquer edição.
+        </p>
+        <NewsletterForm />
+      </section>
     </>
   )
 }

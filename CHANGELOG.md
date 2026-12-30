@@ -1,5 +1,22 @@
 # Mudanças
 
+## 0.9.0 (30/12/2026)
+
+- Site: página `/apoie/`, com o endereço de bitcoin que recebe contribuições, o passo a passo por instituição, a política de contribuições e as perguntas comuns, e página `/transparencia/`, com o endereço, as categorias de despesa e a independência de quem contribui. O endereço vem de `NEXT_PUBLIC_DONATION_WALLETS_JSON` no build; sem ela, as duas páginas dizem que o canal está em configuração.
+- Site: `/metodologia/historico/` reúne as mudanças do cálculo e do prêmio, com data, motivo e efeito.
+- Prêmio: tabela de premiados por partido e planilha com a nota de cada deputado avaliado, em `GET /api/premio.csv`. A planilha é gravada por `premio planilha`, que refaz a conta e só grava se o SHA-256 for o da apuração.
+- Site: o prêmio passa para o menu principal, a página inicial termina com a inscrição na newsletter, e o rodapé ganha Apoie, Transparência financeira e Histórico de correções. Sobre, metodologia, contato, privacidade e termos explicam o apoio voluntário.
+- Newsletter: o rodapé da edição leva às páginas de apoio e de transparência financeira.
+
+Para voltar atrás: API e site voltam à versão anterior como nas outras versões. A planilha gravada fica no banco sem uso, e a versão anterior não a lê. Para tirar só o endereço do ar, esvazie a variável e publique o site.
+
+## 0.8.0 (29/12/2026)
+
+- Certificado do prêmio: `GET /api/premio/certificado/{codigo}/pdf` entrega o PDF emitido, byte a byte, a quem tem o código. Só responde para certificado válido de edição divulgada; revogado, adulterado ou desconhecido dá 404.
+- Site: a conferência de certificado válido ganha o botão "Baixar o certificado (PDF)".
+
+Para voltar atrás: API e site voltam à versão anterior como nas outras versões. Nada muda no banco nem nos certificados.
+
 ## 0.7.0 (26/12/2026)
 
 - Prêmio: o segundo e o terceiro lugares do Grande Prêmio também recebem certificado, com o lugar escrito nele. `premio podio` os emite numa edição já aprovada ou divulgada, com código e selo como os demais, sem mudar a apuração nem os certificados existentes; rodar de novo não emite outros.

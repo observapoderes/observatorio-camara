@@ -40,6 +40,7 @@ const INDICE_DA_PAGINA: [string, string][] = [
   ['limitacoes', 'Limitações conhecidas'],
   ['privacidade', 'Privacidade'],
   ['reproduzir', 'Como refazer a conta'],
+  ['financiamento', 'Financiamento e independência'],
   ['versoes', 'Versões'],
   ['referencias', 'Referências'],
 ]
@@ -695,6 +696,14 @@ DADOS_DIR=<pasta de dados> pnpm calcular`}</Bloco>
         </P>
       </Secao>
 
+      <Secao id="financiamento" titulo="Financiamento e independência">
+        <P>
+          O projeto aceita contribuições voluntárias. Quem contribui não escolhe dado, peso, regra nem resultado, e a conta é a mesma para todos os
+          deputados. As regras estão em <Link href="/apoie/#politica" className="ligacao">Política de contribuições</Link>, e o endereço que recebe,
+          em <Link href="/transparencia/" className="ligacao">Transparência financeira</Link>.
+        </P>
+      </Secao>
+
       <Secao id="versoes" titulo="Versões">
         <Tabela legenda="Versões da metodologia" className="mt-4 max-w-texto">
           <thead>
@@ -713,7 +722,9 @@ DADOS_DIR=<pasta de dados> pnpm calcular`}</Bloco>
           </tbody>
         </Tabela>
         <P>
-          Mudança de fórmula, peso ou fonte cria versão nova. A nota de uma versão não se compara com a de outra.
+          Mudança de fórmula, peso ou fonte cria versão nova. A nota de uma versão não se compara com a de outra. As
+          mudanças, com data, motivo e efeito, estão no{' '}
+          <Link href="/metodologia/historico/" className="ligacao">histórico de correções e versões</Link>.
         </P>
       </Secao>
 

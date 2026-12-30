@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEv
 import AoMudarEndereco from '@/components/AoMudarEndereco'
 import Dado, { Hash } from '@/components/premio/Dado'
 import { Cod, Lista } from '@/components/texto'
-import { Aviso, Botao, Campo, Estado, RotuloDeEnvio } from '@/components/ui'
-import { NOME } from '@/lib/config'
+import { Aviso, Botao, Campo, Estado, estiloBotao, RotuloDeEnvio } from '@/components/ui'
+import { API_PUBLICA, NOME } from '@/lib/config'
 import { dataCurta, dataDoInstante, nota } from '@/lib/formato'
 import { useLegislaturas } from '@/lib/legislatura-contexto'
 import { CAMINHO_PREMIO, CAMINHO_VERIFICAR, caminhoDoPremiado, getCertificado, legislaturaDoCodigo, lerCodigo, rotuloDoValor } from '@/lib/premio'
@@ -104,6 +104,11 @@ function Certificado({ c, caminho }: { c: RespostaCertificado; caminho: string |
           </Dado>
         )}
       </dl>
+      {!revogado && (
+        <a href={`${API_PUBLICA}/api/premio/certificado/${encodeURIComponent(c.codigo)}/pdf`} className={estiloBotao('principal', 'mt-6')}>
+          Baixar o certificado (PDF)
+        </a>
+      )}
       <p className="ressalva mt-6 max-w-texto">
         Para comparar com o arquivo recebido, calcule o SHA-256 do PDF e veja se os 64 caracteres são iguais aos da linha SHA-256 do PDF:{' '}
         <Cod>sha256sum certificado.pdf</Cod> no Linux, <Cod>shasum -a 256 certificado.pdf</Cod> no macOS e <Cod>Get-FileHash certificado.pdf</Cod> no

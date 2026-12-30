@@ -35,7 +35,9 @@ const ROTAS: [string, string][] = [
   ['/api/legislatura', 'Legislatura corrente, com datas e fase, e as arquivadas.'],
   ['/api/fontes', 'O que foi coletado, de onde e quando.'],
   ['/api/premio', 'Resultado do prêmio da legislatura, depois de divulgado: as categorias e o pódio de cada uma.'],
+  ['/api/premio.csv', 'A planilha do prêmio, depois de divulgado: a nota de cada deputado avaliado, na conta da apuração.'],
   ['/api/premio/certificado/{codigo}', 'Um certificado do prêmio pelo código: situação, categoria, premiado e o SHA-256 do PDF.'],
+  ['/api/premio/certificado/{codigo}/pdf', 'O PDF de um certificado válido, como foi emitido.'],
   ['/health', 'Estado da API, data do último cálculo e versão da metodologia.'],
 ]
 

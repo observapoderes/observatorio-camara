@@ -65,7 +65,8 @@ export default function ContatoPage() {
           fixo de resposta.
         </P>
         <P>
-          Quando o erro é nosso, corrigimos o cálculo. Quando o valor está errado na própria fonte, o site continua mostrando o que a Câmara publica, e
+          Quando o erro é nosso, corrigimos o cálculo e registramos a mudança no{' '}
+          <Link href="/metodologia/historico/" className="ligacao">histórico de correções</Link>. Quando o valor está errado na própria fonte, o site continua mostrando o que a Câmara publica, e
           o pedido de correção precisa ir a ela.
         </P>
         <P>
@@ -76,7 +77,7 @@ export default function ContatoPage() {
 
       <Secao id="outros" titulo="Dúvida e imprensa">
         <P>
-          Para dúvida sobre o cálculo, pedido de jornalista, uso da marca, problema no site ou assunto de dados pessoais, escreva para{' '}
+          Para dúvida sobre o cálculo, pedido de jornalista, uso da marca, <Link href="/apoie/" className="ligacao">apoio ao projeto</Link>, problema no site ou assunto de dados pessoais, escreva para{' '}
           <a href={`mailto:${EMAIL}`} className="ligacao break-all">
             {EMAIL}
           </a>

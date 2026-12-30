@@ -238,6 +238,8 @@ export interface RespostaPremio extends Pick<Envelope, 'legislatura'> {
    * o resultado: o pódio continua o da apuração, e a página marca a categoria com a data e o motivo. Fica fora do SHA-256.
    */
   revogados: CertificadoRevogado[]
+  /** A planilha do resultado, em GET /api/premio.csv; ausente quando a edição não tem. O SHA-256 é o do arquivo. */
+  planilha?: { sha256: string }
 }
 
 export interface CertificadoRevogado {

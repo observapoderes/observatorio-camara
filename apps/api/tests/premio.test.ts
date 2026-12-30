@@ -16,7 +16,7 @@ import type { DadosCertificado } from '../src/premio/tipos'
 import { abrirRankings, linhasDoRanking } from '../src/rankings/banco'
 import { calcularEGravar, montarRanking } from '../src/rankings/calcular'
 import { caminhoRankings } from '../src/runtime/node/ambiente'
-import { apurarPremio, limparSobrasDeApuracao, linhaDoSelo, relatorio } from '../src/runtime/node/premio'
+import { apurarPremio, limparSobrasDeApuracao, linhaDoSelo, planilhaDoPremio, relatorio } from '../src/runtime/node/premio'
 import { dataOficialDoPremio, legislatura } from '../src/services/legislatura'
 import { bancoFicticio } from './apoio'
 
@@ -528,6 +528,7 @@ test('API: 404 até divulgar; divulgar, recolher e revogar aparecem sem reinicia
   const { codigo } = certificadosDaEdicao(c.rankings, ID)[0]
   const consulta = `/api/premio/certificado/${codigo}`
   await c.pedir(consulta, 404)
+  await c.pedir(`${consulta}/pdf`, 404)
   assert.throws(() => recolher(c.rankings, ID), /está aprovada/)
 
   divulgar(c.rankings, ID, DEPOIS)
@@ -542,8 +543,17 @@ test('API: 404 até divulgar; divulgar, recolher e revogar aparecem sem reinicia
   assert.deepEqual([valido.codigo, valido.situacao, valido.revogadoEm, valido.motivo, valido.categoria.id], [codigo, 'valido', null, null, 'geral'])
   assert.equal((await c.pedir<RespostaCertificado>(`/api/premio/certificado/${codigo.toLowerCase().replace('-', '%20')}`)).codigo, codigo)
 
+  const arquivo = await c.app.request(`${consulta}/pdf`)
+  assert.equal(arquivo.status, 200)
+  assert.equal(arquivo.headers.get('content-type'), 'application/pdf')
+  assert.match(arquivo.headers.get('content-disposition')!, /^inline; filename="certificado-premio-camara-57-[a-z0-9-]+\.pdf"$/)
+  assert.equal(createHash('sha256').update(Buffer.from(await arquivo.arrayBuffer())).digest('hex'), valido.pdfSha256, 'o arquivo baixado é o emitido, byte a byte')
+  await c.pedir('/api/premio/certificado/abc/pdf', 400)
+  await c.pedir('/api/premio/certificado/OC57-00000000/pdf', 404)
+
   assert.throws(() => revogar(c.rankings, codigo, '  ', DEPOIS), /precisa de motivo/)
   revogar(c.rankings, codigo, ' Nome trocado ', DEPOIS)
+  await c.pedir(`${consulta}/pdf`, 404)
   const revogado = await c.pedir<RespostaCertificado>(consulta)
   assert.deepEqual([revogado.situacao, revogado.revogadoEm, revogado.motivo, revogado.pdfSha256], ['revogado', '2026-12-10T15:00:00.000Z', 'Nome trocado', valido.pdfSha256])
   assert.throws(() => revogar(c.rankings, codigo, 'outro', DEPOIS), /já foi revogado/)
@@ -566,6 +576,57 @@ test('API: 404 até divulgar; divulgar, recolher e revogar aparecem sem reinicia
   assert.equal(deVolta.revogados.length, 2, 'recolher e divulgar de novo não apagam a revogação')
   assert.equal((await c.pedir<RespostaCertificado>(consulta)).situacao, 'revogado')
   assert.deepEqual(await vigente(), antes, 'o ranking do site não mudou em nenhum passo')
+})
+
+test('planilha: refeita das mesmas fontes, só entra se der o SHA da apuração, e a API a entrega só com a edição divulgada', async () => {
+  const c = cenario()
+  const raiz = mkdtempSync(join(tmpdir(), 'premio-'))
+  try {
+    mkdirSync(join(raiz, 'dados'))
+    const arquivo = caminhoFontes(raiz, 57)
+    writeFileSync(arquivo, bancoFicticio().serialize())
+    const gravar = (o = {}) => planilhaDoPremio(raiz, c.rankings, L57, DEPOIS, { simulacoes: 20, ...o })
+    await assert.rejects(gravar(), /não foi apurada/)
+    const e = c.apurar()
+    await assert.rejects(gravar(), /ainda pode mudar/)
+    await aprovar(c.rankings, c.fontes, ID, DEPOIS, falso)
+
+    // Outra coleta dá outra conta: nada é gravado.
+    writeFileSync(arquivo, bancoFicticio(14).serialize())
+    await assert.rejects(gravar(), /a planilha não foi gravada/)
+    assert.equal((c.rankings.prepare(`SELECT count(*) AS n FROM arquivos`).get() as { n: number }).n, 0)
+    writeFileSync(arquivo, bancoFicticio().serialize())
+
+    await c.pedir('/api/premio.csv', 404)
+    divulgar(c.rankings, ID, DEPOIS)
+    assert.equal((await c.pedir<RespostaPremio>('/api/premio')).planilha, undefined)
+    await c.pedir('/api/premio.csv', 404)
+
+    const p = await gravar()
+    assert.deepEqual(await gravar(), p, 'rodar de novo não troca a planilha')
+    assert.deepEqual(lerEdicao(c.rankings, ID)!.sha256, e.sha256)
+    const premio = await c.pedir<RespostaPremio>('/api/premio')
+    assert.deepEqual(premio.planilha, { sha256: p.sha256 }, 'aparece sem reiniciar')
+    const r = await c.app.request('/api/premio.csv?legislatura=57')
+    assert.equal(r.status, 200)
+    assert.equal(r.headers.get('content-type'), 'text/csv; charset=utf-8')
+    assert.equal(r.headers.get('content-disposition'), 'attachment; filename="premio-observatorio-da-camara-L57.csv"')
+    const bytes = Buffer.from(await r.arrayBuffer())
+    assert.equal(digerir(bytes), p.sha256)
+    const linhas = bytes.toString('utf8').trimEnd().split('\r\n').map((l) => l.split(';'))
+    assert.equal(linhas.length - 1, premio.populacao.avaliados)
+    const coluna = (nome: string) => linhas[0].findIndex((x) => x.replace('\uFEFF', '') === nome)
+    assert.equal(linhas[1][coluna('codigo')], String(premio.categorias[0].podio[0].deputadoId), 'a primeira linha é a do Grande Prêmio')
+    assert.equal(linhas[1][coluna('dados_ate')], '2026-11-30')
+    assert.equal(linhas[1][coluna('calculado_em')], premio.apuradoEm)
+
+    recolher(c.rankings, ID)
+    await c.pedir('/api/premio.csv', 404)
+    c.rankings.prepare(`UPDATE arquivos SET sha256 = 'outro'`).run()
+    await assert.rejects(gravar(), /já tem planilha, com outro conteúdo/)
+  } finally {
+    rmSync(raiz, { recursive: true, force: true })
+  }
 })
 
 test('API: código malformado dá 400, desconhecido dá 404, e o prêmio continua só de leitura', async () => {

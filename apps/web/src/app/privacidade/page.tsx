@@ -47,6 +47,11 @@ const SITUACOES: { nome: string; texto: string }[] = [
       'As fotos de rosto são carregadas direto do site da Câmara dos Deputados. O seu navegador faz esse pedido, e a Câmara recebe o seu endereço de rede, como em qualquer visita ao site dela. O pedido não informa a página em que você estava.',
   },
   {
+    nome: 'Ao contribuir em bitcoin',
+    texto:
+      'O site mostra um endereço público e não pede nome, cadastro nem conexão com a carteira. A transferência é feita no aplicativo que você escolher, e a instituição dele segue as próprias regras de identificação. A rede do bitcoin registra para sempre o endereço de origem, o de destino, o valor e a hora, à vista de qualquer pessoa. Não ligamos essas transações a nomes nem publicamos lista de apoiadores. O link do explorador abre o site mempool.space, que recebe o seu endereço de rede, como em qualquer visita.',
+  },
+  {
     nome: 'Ao escrever para o projeto',
     texto:
       'Recebemos o seu e-mail, o nome que você usar e o texto que enviar. Usamos a mensagem para responder e, se for uma contestação, para conferir o dado. A caixa de correio fica em serviço do Google. Fora da newsletter, não mantemos lista de e-mails de cidadãos.',
@@ -59,7 +64,7 @@ export default function PrivacidadePage() {
       <h1 className="titulo-pagina">Política de privacidade</h1>
       <p className="abertura mt-3 max-w-texto">
         Você consulta o {NOME} sem se identificar. Esta página diz o que acontece com os seus dados em cada situação e de onde vêm os dados dos
-        deputados. Texto em vigor desde 26/12/2026.
+        deputados. Texto em vigor desde 30/12/2026.
       </p>
 
       <Secao id="visitante" titulo="Dados de quem visita">

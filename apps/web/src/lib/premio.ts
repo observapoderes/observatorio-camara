@@ -1,7 +1,7 @@
 // Prêmio da legislatura: o que as páginas /premiacao/ e /premiacao/verificar/ fazem com o contrato da API.
 // As regras são da API (apps/api/src/premio); aqui só há leitura, formato e a mesma normalização de código.
 import { apiFetch } from './api'
-import { INDICE } from './config'
+import { API_URL, INDICE } from './config'
 import { caminhoDeputado, textoPosicao } from './deputado'
 import { DIMENSOES } from './dimensoes'
 import { dataDoInstante } from './formato'
@@ -92,6 +92,35 @@ export function textoDaRevogacao(r: Pick<CertificadoRevogado, 'revogadoEm' | 'mo
 }
 
 /** "505 concorrentes", "1 concorrente". */
+export interface LinhaPartido {
+  partido: string
+  /** Deputados em primeiro lugar do partido, cada um contado uma vez. */
+  premiados: number
+  /** Categorias em que o primeiro lugar é do partido. */
+  categorias: number
+}
+
+const SEM_PARTIDO = /^(s\.?\/?\s?part\.?(ido)?|sem partido)$/i
+
+/** Primeiros lugares por partido, do que tem mais premiados para o que tem menos. */
+export function distribuicaoPartidaria(categorias: Pick<CategoriaPremio, 'podio'>[]): LinhaPartido[] {
+  const porPartido = new Map<string, { deputados: Set<number>; categorias: number }>()
+  for (const primeiro of categorias.flatMap((c) => c.podio.filter((p) => p.lugar === 1))) {
+    const bruto = primeiro.partido?.trim() ?? ''
+    const partido = !bruto || SEM_PARTIDO.test(bruto) ? 'Sem partido' : bruto
+    const linha = porPartido.get(partido) ?? { deputados: new Set<number>(), categorias: 0 }
+    linha.deputados.add(primeiro.deputadoId)
+    linha.categorias += 1
+    porPartido.set(partido, linha)
+  }
+  return [...porPartido]
+    .map(([partido, l]) => ({ partido, premiados: l.deputados.size, categorias: l.categorias }))
+    .sort((a, b) => b.premiados - a.premiados || b.categorias - a.categorias || a.partido.localeCompare(b.partido, 'pt-BR'))
+}
+
+/** Planilha com a nota de cada deputado avaliado na conta do prêmio. */
+export const urlDaPlanilha = (legislatura: number): string => `${API_URL}/api/premio.csv?legislatura=${legislatura}`
+
 export const textoConcorrentes = (n: number): string => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'concorrente' : 'concorrentes'}`
 
 type Legislaturas = Pick<RespostaLegislatura, 'corrente' | 'arquivadas'>

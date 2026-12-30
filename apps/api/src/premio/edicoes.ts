@@ -10,6 +10,7 @@ import type { Avaliacao, CategoriaPremio, CertificadoRevogado, Premiado, Respost
 import type { BancoFontes } from '../fontes/banco'
 import { sha256, type BancoRankings } from '../rankings/banco'
 import { FONTES_EXIGIDAS, montarRanking, type OpcoesCalculo } from '../rankings/calcular'
+import { montarCsv } from '../rankings/csv'
 import { agora, dataOficialDoPremio, diaBrasilia, hojeBrasilia, reguaVigente, type Legislatura, type Relogio } from '../services/legislatura'
 import type { RegistroSituacao } from '../calculo/exercicio'
 import { linhaDeCargo, lugarDoCertificado, tratamentoForaDoExercicio } from './certificado-dados'
@@ -96,16 +97,15 @@ function conferirColeta(fontes: BancoFontes, corte: string): void {
   if (velhas.length > 0) throw new Error(`apuração interrompida: sem coleta depois de ${corte} em ${velhas.join(', ')}`)
 }
 
+type OpcoesDaApuracao = Omit<OpcoesCalculo, 'corte'> & { fontes?: OrigemDasFontes }
+
 /**
- * Calcula o índice com corte na data oficial e grava a edição, no lugar da apuração anterior se houver.
+ * A conta do prêmio: o índice com corte na data oficial, as categorias e a linha de cada deputado avaliado. Não grava edição.
  * `copia` tem de ser cópia descartável do banco das fontes: o cálculo grava nela andamentos e situações vistas.
  * Quem chama coleta antes, na cópia, a tramitação oficial das propostas de `precisamDeTramitacao`; sem ela o cálculo para.
  */
-export function apurarEGravar(
-  copia: BancoFontes, rankings: BancoRankings, leg: Legislatura, relogio: Relogio, opcoes: Omit<OpcoesCalculo, 'corte'> & { fontes?: OrigemDasFontes } = {},
-): Edicao {
+function calcularApuracao(copia: BancoFontes, leg: Legislatura, relogio: Relogio, opcoes: OpcoesDaApuracao): { apuracao: Apuracao; linhas: Avaliacao[] } {
   const { fontes, ...o } = opcoes
-  conferirSePodeApurar(rankings, leg, relogio)
   const corte = dataOficialDoPremio(leg)
   if (!o.semConferirFontes) conferirColeta(copia, corte)
   const calculo = montarRanking(copia, leg, relogio, { ...o, corte })
@@ -130,6 +130,13 @@ export function apurarEGravar(
     ...(fontes ? { fontes } : {}),
   }
   if (apuracao.populacao.concorrentes === 0) throw new Error('apuração sem nenhum concorrente não é gravada')
+  return { apuracao, linhas }
+}
+
+/** Apura e grava a edição, no lugar da apuração anterior se houver. Sobre `copia`, vale o que está em `calcularApuracao`. */
+export function apurarEGravar(copia: BancoFontes, rankings: BancoRankings, leg: Legislatura, relogio: Relogio, opcoes: OpcoesDaApuracao = {}): Edicao {
+  conferirSePodeApurar(rankings, leg, relogio)
+  const { apuracao } = calcularApuracao(copia, leg, relogio, opcoes)
   // A condição se repete no banco: a edição pode ter sido aprovada enquanto o cálculo rodava.
   const r = rankings.prepare(
     `INSERT INTO premio_edicoes (id, legislatura, status, apuracao, sha256, apurada_em) VALUES (?, ?, 'apurada', ?, ?, ?)
@@ -137,6 +144,38 @@ export function apurarEGravar(
   ).run(idDaEdicao(leg), leg.numero, JSON.stringify(apuracao), hashDaApuracao(apuracao), agora(relogio).toISOString())
   if (r.changes !== 1) throw new Error(`a edição ${idDaEdicao(leg)} foi aprovada durante o cálculo e não mudou`)
   return lerEdicao(rankings, idDaEdicao(leg))!
+}
+
+/** A chave da planilha do prêmio na tabela `arquivos`, a mesma que guarda a planilha final de cada legislatura. */
+const CHAVE_DA_PLANILHA = 'premio-csv'
+
+export interface Planilha { conteudo: string; sha256: string }
+
+/** A planilha gravada de uma edição, ou nulo. */
+export function lerPlanilha(db: BancoRankings, legislatura: number): Planilha | null {
+  return (db.prepare(`SELECT conteudo, sha256 FROM arquivos WHERE legislatura = ? AND chave = ?`).get(legislatura, CHAVE_DA_PLANILHA) as Planilha | undefined) ?? null
+}
+
+/**
+ * Grava a planilha do resultado: a nota de cada deputado avaliado, na data oficial, com as colunas da planilha do ranking.
+ * As linhas não ficam na edição, então a conta é refeita sobre as mesmas fontes. Só vale se der a apuração gravada, com o
+ * mesmo SHA-256; se não der, nada é gravado. A edição e os certificados não mudam. Planilha já gravada não é trocada.
+ */
+export function gravarPlanilha(copia: BancoFontes, rankings: BancoRankings, leg: Legislatura, relogio: Relogio, opcoes: OpcoesDaApuracao = {}): Planilha {
+  const id = idDaEdicao(leg)
+  const e = lerEdicao(rankings, id)
+  if (!e) throw new Error(`a edição ${id} não foi apurada`)
+  if (e.status === 'apurada') throw new Error(`a edição ${id} está apurada e ainda pode mudar: a planilha sai depois da aprovação`)
+  const { apuracao, linhas } = calcularApuracao(copia, leg, relogio, opcoes)
+  const refeito = hashDaApuracao(apuracao)
+  if (refeito !== e.sha256) throw new Error(`a conta refeita deu ${refeito} e a apuração da edição ${id} é ${e.sha256}: a planilha não foi gravada. Indique em --fontes o banco usado na apuração`)
+  const conteudo = montarCsv(linhas, { calculadoEm: e.apuradaEm, dadosAte: e.periodo.fim, metodologia: e.metodologia, legislatura: e.legislatura })
+  const nova = { conteudo, sha256: sha256(conteudo) }
+  rankings.prepare(`INSERT OR IGNORE INTO arquivos (legislatura, chave, conteudo, sha256, gravado_em) VALUES (?, ?, ?, ?, ?)`)
+    .run(e.legislatura, CHAVE_DA_PLANILHA, conteudo, nova.sha256, agora(relogio).toISOString())
+  const gravada = lerPlanilha(rankings, e.legislatura)!
+  if (gravada.sha256 !== nova.sha256) throw new Error(`a edição ${id} já tem planilha, com outro conteúdo (${gravada.sha256}): ela não foi trocada`)
+  return gravada
 }
 
 /** Base32 de Crockford: sem I, L, O e U, que se confundem no papel. */
@@ -376,6 +415,7 @@ export function premioDivulgado(db: BancoRankings, legislatura: number): Respost
   const r = db.prepare(`SELECT * FROM premio_edicoes WHERE legislatura = ? AND status = 'divulgada'`).get(legislatura) as LinhaEdicao | undefined
   if (!r) return null
   const e = paraEdicao(r)
+  const planilha = lerPlanilha(db, e.legislatura)
   return {
     legislatura: e.legislatura, edicao: e.id, titulo: e.titulo, periodo: e.periodo, metodologia: e.metodologia,
     apuradoEm: e.apuradaEm, divulgadoEm: e.divulgadaEm!, sha256: e.sha256,
@@ -385,6 +425,7 @@ export function premioDivulgado(db: BancoRankings, legislatura: number): Respost
       `SELECT categoria_id AS categoria, lugar, codigo, revogado_em AS revogadoEm, motivo FROM premio_certificados
        WHERE edicao_id = ? AND revogado_em IS NOT NULL ORDER BY rowid`,
     ).all(e.id) as CertificadoRevogado[],
+    ...(planilha ? { planilha: { sha256: planilha.sha256 } } : {}),
   }
 }
 
@@ -409,4 +450,5 @@ export function certificadoDivulgado(db: BancoRankings, bruto: string, segredo?:
 /** Muda a cada divulgação, recolhimento e revogação: entra na chave das respostas guardadas pela API. Nunca devolve nulo. */
 export const SQL_VERSAO_PREMIO = `(SELECT coalesce(group_concat(id || '@' || divulgada_em), '') FROM premio_edicoes WHERE status = 'divulgada')
   || '/' || (SELECT count(*) FROM premio_certificados WHERE revogado_em IS NOT NULL)
-  || '/' || (SELECT count(*) FROM premio_certificados WHERE selo IS NOT NULL)`
+  || '/' || (SELECT count(*) FROM premio_certificados WHERE selo IS NOT NULL)
+  || '/' || (SELECT count(*) FROM arquivos WHERE chave = '${CHAVE_DA_PLANILHA}')`

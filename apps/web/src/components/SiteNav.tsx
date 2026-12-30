@@ -11,13 +11,14 @@ const NAV = [
   { href: '/comparar/', rotulo: 'Comparar', mais: false },
   { href: '/metodologia/', rotulo: 'Como é calculado', mais: true },
   { href: '/dados/', rotulo: 'Dados', mais: true },
+  { href: '/premiacao/', rotulo: 'Prêmio', mais: true },
 ]
 
 // Sempre dentro de "Mais", em qualquer largura.
 const MAIS = [
-  { href: '/premiacao/', rotulo: 'Prêmio' },
   { href: '/sobre/', rotulo: 'Sobre o projeto' },
   { href: '/newsletter/', rotulo: 'Newsletter' },
+  { href: '/apoie/', rotulo: 'Apoie' },
   { href: '/contato/#correcoes', rotulo: 'Contestar um dado' },
 ]
 

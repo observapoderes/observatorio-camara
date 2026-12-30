@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  agrupar, caminhoDaConferencia, caminhoDoPremiado, dataOficialDoPremio, diaEMes, getCertificado, getPremio, legislaturaDoCodigo, legislaturasDoPremio,
+  agrupar, distribuicaoPartidaria, urlDaPlanilha, caminhoDaConferencia, caminhoDoPremiado, dataOficialDoPremio, diaEMes, getCertificado, getPremio, legislaturaDoCodigo, legislaturasDoPremio,
   lerCodigo, normalizarCodigo, posicaoGeral, revogacaoDaCategoria, rotuloDoValor, textoConcorrentes, textoDaRevogacao, versaoPorExtenso,
 } from './premio'
 import type { CategoriaPremio, CertificadoRevogado } from './types'
@@ -125,4 +125,24 @@ test('404 é "não divulgado" e "não encontrado"; outra falha sobe como erro', 
   } finally {
     globalThis.fetch = original
   }
+})
+
+test('premiados por partido: só o primeiro lugar conta, e cada deputado conta uma vez', () => {
+  const p = (lugar: number, deputadoId: number, partido: string) => ({ lugar, deputadoId, partido }) as unknown as CategoriaPremio['podio'][number]
+  const linhas = distribuicaoPartidaria([
+    { podio: [p(1, 1, 'ABC'), p(2, 9, 'XYZ')] },
+    { podio: [p(1, 1, 'ABC')] },
+    { podio: [p(1, 2, 'DEF')] },
+    { podio: [p(1, 3, 'DEF')] },
+    { podio: [p(1, 4, '')] },
+    { podio: [p(1, 5, 'S.PART.')] },
+    { podio: [] },
+  ])
+  assert.deepEqual(linhas, [
+    { partido: 'DEF', premiados: 2, categorias: 2 },
+    { partido: 'Sem partido', premiados: 2, categorias: 2 },
+    { partido: 'ABC', premiados: 1, categorias: 2 },
+  ])
+  assert.deepEqual(distribuicaoPartidaria([]), [])
+  assert.match(urlDaPlanilha(57), /\/api\/premio\.csv\?legislatura=57$/)
 })
