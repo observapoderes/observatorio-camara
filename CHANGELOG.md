@@ -1,5 +1,12 @@
 # Mudanças
 
+## 0.9.2 (31/12/2026)
+
+- Certificados do prêmio: `premio-envio avulso --deputado=ID --para=ENDERECO` envia a quem não tem e-mail publicado pela Câmara, em endereço público que a própria pessoa ou o órgão dela divulga. Um por vez, registrado como envio oficial; recusa quem tem endereço da Câmara, quem já recebeu e quem tem resultado incerto.
+- Site: as páginas do prêmio, da conferência e da privacidade dizem que esse endereço pode ser usado.
+
+Para voltar atrás: API e site voltam à versão anterior como nas outras versões. E-mail enviado não volta.
+
 ## 0.9.1 (31/12/2026)
 
 - Site: o rodapé traz o crédito "Mantido pelo Observatório dos Poderes", com a marca, e o link para o Instagram do Observatório. `/sobre/` ganha a seção "Quem mantém", e `/contato/`, a seção "Redes sociais".

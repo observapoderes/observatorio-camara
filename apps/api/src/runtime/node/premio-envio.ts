@@ -8,13 +8,14 @@
  *   exportar   --pasta=DIR                       grava os PDFs dos certificados válidos da edição
  *   prova      --deputado=ID --para=ENDERECO     envia o e-mail de um premiado a um endereço de conferência
  *   enviar     --confirmar=N [--limite=N] [--repetir-incertos]     envio oficial
+ *   avulso     --deputado=ID --para=ENDERECO     envio oficial a quem não tem endereço na Câmara, em endereço público dele
  *   resolver   --deputado=ID --resultado=aceito|falhou [--provedor-id=ID]     fecha um incerto conferido no painel
  *   estado     enviados, pendentes, falhas e incertos
  *
  * Toda ação trata de uma remessa: sem opção, a dos primeiros lugares; com --remessa=podio, a dos certificados de segundo
  * e terceiro lugar do Grande Prêmio, emitidos por `premio podio`. Uma não envia nem mostra os certificados da outra.
  *
- * Só `prova` e `enviar` usam a rede. Pedem RESEND_CHAVE_ARQUIVO (arquivo de permissão 600 com a chave do provedor)
+ * Só `prova`, `enviar` e `avulso` usam a rede. Pedem RESEND_CHAVE_ARQUIVO (arquivo de permissão 600 com a chave do provedor)
  * e aceitam RESEND_URL, que só pode ser https://api.resend.com (o padrão) ou, em teste, http://127.0.0.1:<porta>.
  * A chave não vai a argumento, saída, erro nem banco.
  */
@@ -25,7 +26,7 @@ import { abrirFontes, caminhoFontes } from '../../fontes/banco'
 import { nomeDoArquivo } from '../../premio/certificado-dados'
 import { idDaEdicao, pdfDoCertificado } from '../../premio/edicoes'
 import {
-  chaveDeIdempotencia, COTA_DIARIA, enviarOficiais, enviarProva, filaDeEnvio, LIMITE_PADRAO, montarMensagem, planejar, repetivel, resolverIncerto,
+  chaveDeIdempotencia, COTA_DIARIA, enviarAvulso, enviarOficiais, enviarProva, filaDeEnvio, LIMITE_PADRAO, montarMensagem, planejar, repetivel, resolverIncerto,
   type Contexto, type Gabinete, type Plano, type Provedor, type Remessa, type Situacao,
 } from '../../premio/envio'
 import { abrirRankings, type BancoRankings } from '../../rankings/banco'
@@ -182,7 +183,7 @@ function abrirParaLer(caminho: string): BancoRankings {
   return abrirRankings(caminho)
 }
 
-const ACOES = ['lista', 'previa', 'exportar', 'prova', 'enviar', 'resolver', 'estado']
+const ACOES = ['lista', 'previa', 'exportar', 'prova', 'enviar', 'avulso', 'resolver', 'estado']
 
 function inteiro(nome: string): number {
   const v = argumento(nome)
@@ -216,7 +217,7 @@ if (chamadoDireto(import.meta.url)) {
     if (!existsSync(doRanking)) throw new Error(`sem banco de rankings em ${raiz}`)
     if (!existsSync(dasFontes)) throw new Error(`sem banco das fontes da ${leg.numero}ª legislatura em ${raiz}: é dele que sai o e-mail de cada gabinete`)
     // A chave é lida antes de abrir os bancos: arquivo errado não deixa nada começado.
-    const provedor = acao === 'prova' || acao === 'enviar' ? provedorDoAmbiente() : null
+    const provedor = acao === 'prova' || acao === 'enviar' || acao === 'avulso' ? provedorDoAmbiente() : null
     const grava = provedor !== null || acao === 'resolver'
     const rankings = grava ? abrirRankings(doRanking) : abrirParaLer(doRanking)
     const fontes = abrirFontes(dasFontes, { somenteLeitura: true })
@@ -247,6 +248,11 @@ if (chamadoDireto(import.meta.url)) {
         console.log(textoDoEstado(plano()))
         if (r.tipo !== 'aceito') throw new Error(`a prova não foi aceita: ${r.erro}`)
         dizer(`prova aceita pelo provedor (${r.id})`)
+      } else if (acao === 'avulso') {
+        const r = await enviarAvulso(contexto(), inteiro('deputado'), exigido('para'))
+        console.log(textoDoEstado(plano()))
+        if (r.tipo !== 'aceito') throw new Error(r.tipo === 'incerto' ? `resultado incerto, não repita: ${r.erro}` : `o envio avulso falhou: ${r.erro}`)
+        dizer(`envio avulso aceito pelo provedor (${r.id})`)
       } else {
         const r = await enviarOficiais(contexto(), {
           confirmar: inteiro('confirmar'),

@@ -18,7 +18,7 @@ import { enderecoDeVerificacao } from '../src/premio/certificado-dados'
 import { aprovar, certificadosDaEdicao, divulgar, hashDaApuracao, pdfDoCertificado, revogar, type Apuracao } from '../src/premio/edicoes'
 import { montarEmail } from '../src/premio/email'
 import {
-  chaveDeIdempotencia, enderecoDeProva, enderecoOficial, enviarOficiais, enviarProva, filaDeEnvio, planejar, repetivel, resolverIncerto, type Contexto,
+  chaveDeIdempotencia, enderecoAvulso, enderecoDeProva, enderecoOficial, enviarAvulso, enviarOficiais, enviarProva, filaDeEnvio, planejar, repetivel, resolverIncerto, type Contexto,
 } from '../src/premio/envio'
 import { apurar } from '../src/premio/regras'
 import type { DadosCertificado } from '../src/premio/tipos'
@@ -762,6 +762,47 @@ test('prova: vai ao endereço de conferência com a faixa, fica registrada como 
   assert.equal((await enviarOficiais(ctx, { confirmar: 4 })).aceitos, 4)
   assert.deepEqual(destinos(p.pedidos.slice(2)), ENDERECOS)
   assert.ok(!p.pedidos[2].corpo.html.includes('PROVA') && !p.pedidos[2].corpo.subject.includes('PROVA'))
+})
+
+test('envio avulso: só a quem não tem endereço oficial, registrado como oficial, sem faixa de prova e sem repetir', async (t) => {
+  const c = await cenario()
+  const p = await provedorFalso(t)
+  const { ctx } = contexto(c, p.url)
+  assert.equal(enderecoAvulso(' Contato@Exemplo.test '), 'contato@exemplo.test')
+  for (const ruim of ['', 'a@exemplo.test, b@exemplo.test', 'Nome <a@exemplo.test>', 'dep.quatro@camara.leg.br']) {
+    await assert.rejects(enviarAvulso(ctx, 4, ruim), /envio avulso/)
+  }
+  await assert.rejects(enviarAvulso(ctx, 1, 'contato@exemplo.test'), /só para quem não tem endereço oficial/)
+  await assert.rejects(enviarAvulso(ctx, 99, 'contato@exemplo.test'), /não tem certificado válido/)
+  assert.equal(p.pedidos.length, 0, 'recusa acontece antes da rede')
+
+  const r = await enviarAvulso(ctx, 4, 'contato@exemplo.test')
+  assert.equal(r.tipo, 'aceito')
+  assert.deepEqual(destinos(p.pedidos), ['contato@exemplo.test'])
+  assert.doesNotMatch(p.pedidos[0].corpo.subject, /PROVA/)
+  assert.equal(p.pedidos[0].cabecalhos['idempotency-key'], chaveDeIdempotencia(ID, 4))
+  assert.deepEqual(resumo(c.rankings), ['4:oficial:aceito'])
+  assert.equal(registros(c.rankings)[0].para, 'contato@exemplo.test')
+  assert.equal(planejar(c.rankings, c.fontes, ID).gabinetes.find((g) => g.deputadoId === 4)?.situacao, 'enviado')
+  await assert.rejects(enviarAvulso(ctx, 4, 'contato@exemplo.test'), /"enviado"/)
+  assert.equal(p.pedidos.length, 1)
+})
+
+test('envio avulso: resultado incerto fica registrado e não se repete', async (t) => {
+  const c = await cenario()
+  const p = await provedorFalso(t)
+  const { ctx } = contexto(c, p.url)
+  p.roteiro.push({ status: 500 })
+  assert.equal((await enviarAvulso(ctx, 4, 'contato@exemplo.test')).tipo, 'incerto')
+  await assert.rejects(enviarAvulso(ctx, 4, 'contato@exemplo.test'), /"incerto"/)
+  assert.equal(p.pedidos.length, 1)
+})
+
+test('envio avulso: edição não divulgada não envia', async (t) => {
+  const c = await cenario({ divulgar: false })
+  const p = await provedorFalso(t)
+  await assert.rejects(enviarAvulso(contexto(c, p.url).ctx, 4, 'contato@exemplo.test'), /só sai depois de divulgada/)
+  assert.equal(p.pedidos.length, 0)
 })
 
 test('certificado revogado não vai em anexo nem no texto, e quem só tinha revogado sai da lista', async (t) => {

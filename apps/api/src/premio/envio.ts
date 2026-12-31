@@ -1,7 +1,8 @@
 /**
  * Envio dos certificados aos gabinetes pelo Resend (API HTTP): quem recebe, o registro de cada tentativa e o pedido.
  *
- * Um e-mail por premiado e por remessa, só para o endereço institucional que a Câmara publica. A linha entra em `premio_envios`
+ * Um e-mail por premiado e por remessa, para o endereço institucional que a Câmara publica. Quem não tem endereço lá só recebe
+ * por `enviarAvulso`, um de cada vez, em endereço público informado à mão. A linha entra em `premio_envios`
  * como 'enviando' antes do pedido e vira 'aceito' ou 'falhou' com a resposta. Sem resposta clara (queda de rede,
  * prazo esgotado, erro 5xx, 409 da chave de idempotência), a linha continua 'enviando': é o resultado incerto, que
  * ocupa a vaga do envio oficial e só se repete a pedido, com a mesma chave de idempotência.
@@ -20,7 +21,7 @@ import { certificadosDaEdicao, lerEdicao, pdfDoCertificado, type Certificado, ty
 import { montarEmail, type Email } from './email'
 import type { DadosCertificado } from './tipos'
 
-/** O único domínio que recebe envio oficial. */
+/** O único domínio que recebe o envio em fila. */
 export const DOMINIO_OFICIAL = '@camara.leg.br'
 /** Pausa entre uma mensagem e a seguinte. */
 export const PAUSA_MS = 1000
@@ -86,6 +87,14 @@ export function enderecoDeProva(bruto: string): string {
   const e = bruto.trim()
   if (!SIMPLES.test(e)) throw new Error('a prova precisa de um endereço de e-mail, um só')
   if (/[@.]camara\.leg\.br$/i.test(e)) throw new Error('a prova não vai a endereço da Câmara: use um endereço de conferência')
+  return e
+}
+
+/** Endereço do envio avulso: um só, e nunca da Câmara, que é o caminho da fila. */
+export function enderecoAvulso(bruto: string): string {
+  const e = bruto.trim().toLowerCase()
+  if (!SIMPLES.test(e)) throw new Error('o envio avulso precisa de um endereço de e-mail, um só')
+  if (/[@.]camara\.leg\.br$/.test(e)) throw new Error('o envio avulso não vai a endereço da Câmara: esse sai do cadastro, por "enviar"')
   return e
 }
 
@@ -407,6 +416,22 @@ export async function enviarProva(c: Contexto, deputadoId: number, para: string)
   if (!g) throw new Error(`o deputado ${deputadoId} não tem certificado válido na edição ${c.edicaoId}, nesta remessa`)
   const r = await enviarUm(c, g, destino, 'prova', false)
   if (!r) throw new Error('a prova não foi registrada')
+  return r
+}
+
+/**
+ * Envio oficial a um premiado sem endereço publicado pela Câmara, em endereço público informado à mão. Ocupa a mesma vaga
+ * e a mesma chave do envio em fila: quem já recebeu, tem pedido incerto ou tem endereço oficial é recusado antes da rede.
+ */
+export async function enviarAvulso(c: Contexto, deputadoId: number, para: string): Promise<Resultado> {
+  const destino = enderecoAvulso(para)
+  const plano = planejar(c.rankings, c.fontes, c.edicaoId, c.remessa)
+  exigirDivulgada(plano.edicao)
+  const g = plano.gabinetes.find((x) => x.deputadoId === deputadoId)
+  if (!g) throw new Error(`o deputado ${deputadoId} não tem certificado válido na edição ${c.edicaoId}, nesta remessa`)
+  if (g.situacao !== 'sem-endereco') throw new Error(`${g.nome} está como "${g.situacao}": o envio avulso é só para quem não tem endereço oficial nem envio registrado`)
+  const r = await enviarUm(c, g, destino, 'oficial', false)
+  if (!r) throw new Error('já há envio aceito ou em curso; não foi repetido')
   return r
 }
 
