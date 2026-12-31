@@ -1,5 +1,12 @@
 # Mudanças
 
+## 0.9.1 (31/12/2026)
+
+- Site: o rodapé traz o crédito "Mantido pelo Observatório dos Poderes", com a marca, e o link para o Instagram do Observatório. `/sobre/` ganha a seção "Quem mantém", e `/contato/`, a seção "Redes sociais".
+- Site: `/codigo/` leva ao GitHub, no repositório público do Observatório dos Poderes. O pacote com SHA-256 continua no site; a lista de arquivos sai, e os endereços antigos de arquivo redirecionam (`public/_redirects`). Os documentos de `docs/` mantêm página própria.
+
+Para voltar atrás: o site volta à versão anterior como nas outras versões. Nada muda na API nem no banco.
+
 ## 0.9.0 (30/12/2026)
 
 - Site: página `/apoie/`, com o endereço de bitcoin que recebe contribuições, o passo a passo por instituição, a política de contribuições e as perguntas comuns, e página `/transparencia/`, com o endereço, as categorias de despesa e a independência de quem contribui. O endereço vem de `NEXT_PUBLIC_DONATION_WALLETS_JSON` no build; sem ela, as duas páginas dizem que o canal está em configuração.

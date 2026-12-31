@@ -21,7 +21,7 @@ const CONFERIR: [string, string, string][] = [
   ['/', 'Deputados', 'a nota, a posição e os números de cada um'],
   ['/metodologia/', 'Como é calculado', 'as fórmulas, os pesos e os limites da nota'],
   ['/dados/', 'Dados', 'a planilha do ranking, as colunas e as rotas da API'],
-  ['/codigo/', 'Código', 'o programa que coleta os dados e calcula a nota'],
+  ['/codigo/', 'Código', 'o programa que coleta os dados e calcula a nota, no GitHub'],
   ['/contato/#correcoes', 'Contestar um dado', 'como apontar um número que não bate com a fonte oficial'],
 ]
 
@@ -211,9 +211,22 @@ export default function SobrePage() {
         </P>
       </Secao>
 
+      <Secao id="mantenedor" titulo="Quem mantém">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/observatorio-dos-poderes/assinatura-horizontal.svg" alt="Observatório dos Poderes" width={172} height={48} loading="lazy" className="mt-6 h-12 w-auto" />
+        <P>
+          O {NOME} é um projeto do Observatório dos Poderes, que reúne projetos independentes de acompanhamento dos Poderes da República com dados
+          públicos.
+        </P>
+        <P>
+          O Observatório dos Poderes não é órgão público e também não tem vínculo com a Câmara dos Deputados, o Senado Federal, partidos, mandatos,
+          campanhas ou governos.
+        </P>
+      </Secao>
+
       <Secao id="senado" titulo="Relação com o Observatório do Senado">
         <P>
-          Os dois projetos são da mesma família. O código deste site deriva do código do <Externa href={SITE_SENADO}>Observatório do Senado</Externa> e segue a mesma licença, a MIT.
+          Os dois são projetos do Observatório dos Poderes. O código deste site deriva do código do <Externa href={SITE_SENADO}>Observatório do Senado</Externa> e segue a mesma licença, a MIT.
         </P>
         <P>
           As contas são diferentes. O índice do Senado tem seis dimensões e o da Câmara, cinco: os discursos saíram da nota, a relatoria passou para

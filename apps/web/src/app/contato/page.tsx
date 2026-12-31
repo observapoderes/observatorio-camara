@@ -3,8 +3,8 @@ import { redes } from '@/lib/meta'
 import Link from 'next/link'
 import FotoFundo from '@/components/FotoFundo'
 import { estiloBotao } from '@/components/ui'
-import { Cod, Lista, P, Secao } from '@/components/texto'
-import { EMAIL, NOME } from '@/lib/config'
+import { Cod, Externa, Lista, P, Secao } from '@/components/texto'
+import { EMAIL, INSTAGRAM, NOME } from '@/lib/config'
 
 const TITULO = `Contato e correção de dados | ${NOME}`
 const DESCRICAO = `O e-mail do ${NOME} para dúvida, correção de dado e imprensa, e o que informar para a correção ser conferida.`
@@ -87,6 +87,13 @@ export default function ContatoPage() {
           O endereço é do projeto. O {NOME} é independente e não tem vínculo com a Câmara dos Deputados. Para falar com um deputado, use o contato do
           gabinete, na página dele.
         </p>
+      </Secao>
+
+      <Secao id="redes" titulo="Redes sociais">
+        <P>
+          No Instagram, o Observatório publica em <Externa href={INSTAGRAM.url}>{INSTAGRAM.nome}</Externa>. Para contestar um dado, use o e-mail,
+          que recebe o link da fonte.
+        </P>
       </Secao>
     </>
   )

@@ -72,7 +72,7 @@ export default function TransparenciaPage() {
           sobre os resultados do {INDICE}, sobre a ordem do ranking, sobre a metodologia de cálculo ou sobre a escolha dos dados usados.
         </P>
         <P>
-          A metodologia é pública, o <Link href="/codigo/" className="ligacao">código pode ser conferido no próprio site</Link> e os dados vêm de
+          A metodologia é pública, o <Link href="/codigo/" className="ligacao">código é público</Link> e os dados vêm de
           fontes oficiais.
         </P>
         <p className="ressalva texto-medida mt-8">

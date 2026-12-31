@@ -20,6 +20,9 @@ export const API_URL = limpo(process.env.NEXT_PUBLIC_API_URL, API_PUBLICA).repla
 /** Projeto da mesma família, de onde este código deriva. */
 export const SITE_SENADO = 'https://observasenado.org'
 
+/** Perfil do Observatório no Instagram: rodapé e página de contato. */
+export const INSTAGRAM = { nome: '@observa.camara', url: 'https://www.instagram.com/observa.camara/' }
+
 /** Caixa única de contato: dúvidas, correções, imprensa e privacidade. */
 export const EMAIL = limpo(process.env.NEXT_PUBLIC_EMAIL, 'contato@observacamara.org')
 
